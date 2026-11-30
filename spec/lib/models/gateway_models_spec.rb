@@ -97,6 +97,21 @@ RSpec.describe NitroIntelligence::GatewayModels do
       expect(gateway_models.fetch).to eq([{ "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" }])
     end
 
+    it "leaves out a deployment whose model_info or settings are not objects, and keeps the others" do
+      allow(NitroIntelligence).to receive(:logger).and_return(instance_double(Logger, debug: nil))
+      stub_model_info(
+        body: { data: [
+          "not a deployment",
+          { "model_name" => "broken/settings", "model_info" => { "mode" => "chat", "nitro_intelligence" => "oops" } },
+          { "model_name" => "broken/info", "model_info" => "oops" },
+          { "model_name" => "Qwen/Qwen3.6-35B-A3B", "model_info" => { "mode" => "chat" } },
+        ] }.to_json
+      )
+
+      expect(gateway_models.fetch).to eq([{ "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" }])
+      expect(NitroIntelligence.logger).to have_received(:debug).with(%r{broken/settings: malformed model_info})
+    end
+
     it "raises when the gateway's answer has no data array" do
       stub_model_info(body: "{}")
 
