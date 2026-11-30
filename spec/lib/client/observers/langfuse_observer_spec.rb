@@ -156,7 +156,7 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
 
       before do
         allow(NitroIntelligence).to receive(:model_catalog).and_return(fake_model_catalog)
-        allow(fake_model_catalog).to receive(:lookup_by_name).with("gpt-4").and_return(fake_model_config)
+        allow(fake_model_catalog).to receive(:lookup_by_name).with("gpt-4", discover: false).and_return(fake_model_config)
       end
 
       it "records the cost the gateway reported" do
@@ -216,6 +216,29 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
             ["result", { model: "gpt-4", input: "input text", output: original_output }]
           end
         end
+
+        it "finds the model by the requested name when the response gives a dated one" do
+          allow(fake_model_catalog).to receive(:lookup_by_name).with("gpt-4-2024-07-18", discover: false)
+
+          expect(fake_generation).to receive(:output=).with({ data: { image_base64: "[Truncated...]" } })
+
+          observer.observe("chat-completion", **default_args) do
+            ["result", { model: "gpt-4-2024-07-18", output: { data: { image_base64: "very_long_string" } } }]
+          end
+        end
+      end
+
+      it "never asks the gateway for a model while recording a response" do
+        gateway_models = instance_double(NitroIntelligence::GatewayModels)
+        allow(gateway_models).to receive(:fetch)
+        catalog = NitroIntelligence::ModelCatalog.new({ models: [{ name: "gpt-4", type: "text" }] }, gateway_models)
+        allow(NitroIntelligence).to receive(:model_catalog).and_return(catalog)
+
+        observer.observe("chat-completion", **default_args, parameters: { model: "gpt-4o-mini", metadata: {} }) do
+          ["result", { model: "gpt-4o-mini-2024-07-18", output: "output text" }]
+        end
+
+        expect(gateway_models).not_to have_received(:fetch)
       end
     end
 

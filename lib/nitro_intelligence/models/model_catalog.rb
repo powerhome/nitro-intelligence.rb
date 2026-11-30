@@ -53,11 +53,16 @@ module NitroIntelligence
       @configured_models + discovered_models.reject { |model| configured_names.include?(model.name) }
     end
 
-    def lookup_by_name(name)
+    # @param discover [Boolean] false to look only at the configured models and the gateway's list
+    #   as last fetched, never asking the gateway, for a lookup that must not block or fail on it
+    def lookup_by_name(name, discover: true)
       return if name.blank?
 
-      @configured_models.find { |model| model.name == name } ||
-        discovered_models.find { |model| model.name == name } ||
+      found = @configured_models.find { |model| model.name == name }
+      return found if found || !@gateway_models
+      return @mutex.synchronize { @discovered_models }.find { |model| model.name == name } unless discover
+
+      discovered_models.find { |model| model.name == name } ||
         discovered_models(refresh: true).find { |model| model.name == name }
     end
 
