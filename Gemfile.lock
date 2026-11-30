@@ -224,7 +224,7 @@ GEM
     with_env (1.1.0)
     xml-simple (1.1.9)
       rexml
-    yard (0.9.45)
+    yard (0.9.46)
 
 PLATFORMS
   aarch64-linux-gnu
@@ -250,7 +250,7 @@ DEPENDENCIES
   rspec (= 3.13.2)
   rubocop-powerhome (= 0.9.0)
   webmock (= 3.42.0)
-  yard (= 0.9.45)
+  yard (= 0.9.46)
 
 BUNDLED WITH
    2.7.2
