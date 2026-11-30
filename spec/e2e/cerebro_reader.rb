@@ -1,7 +1,7 @@
-require "digest"
 require "erb"
 require "json"
 require "net/http"
+require "securerandom"
 
 # Reads back what the client recorded in the end-to-end Cerebro project, through Langfuse's public
 # API. Cerebro runs Langfuse v4 with event-only reads, which serve no trace endpoints: a trace is
@@ -39,6 +39,7 @@ class CerebroReader
 
   def initialize(project)
     @project = project
+    @prompt_fixtures = []
   end
 
   # The trace's observations, once the block accepts them.
@@ -66,14 +67,20 @@ class CerebroReader
   # A prompt the specs use, and the version each of its definitions has.
   PromptFixture = Data.define(:name, :versions)
 
-  # Saves a prompt with a version for each definition, under a name that carries a digest of them.
-  # Runs with the same definitions share the prompt and its versions instead of adding one each, and
-  # runs with different ones, such as a pull request changing them alongside a scheduled run, use
-  # prompts of their own, so neither moves a label the other is about to read.
+  # Saves a prompt with a version for each definition, in order, under a name of this run's own. A
+  # run that shared a prompt with another could find a label moved to the other's version between
+  # saving its own and the client reading it. {#delete_prompt_fixtures} deletes them.
   def prompt_fixture(name, *definitions)
-    definitions = definitions.map(&:deep_stringify_keys)
-    name = "#{name} #{Digest::SHA256.hexdigest(JSON.generate(definitions))[0, 12]}"
-    PromptFixture.new(name:, versions: definitions.map { prompt_version(_1.merge("name" => name)) })
+    name = "#{name} #{SecureRandom.hex(6)}"
+    @prompt_fixtures.push(name)
+    versions = definitions.map { post("/api/public/v2/prompts", { **_1, name: }).fetch("version") }
+    PromptFixture.new(name:, versions:)
+  end
+
+  # Deletes every prompt {#prompt_fixture} saved, with all their versions.
+  def delete_prompt_fixtures
+    @prompt_fixtures.each { delete("/api/public/v2/prompts/#{ERB::Util.url_encode(_1)}") }
+    @prompt_fixtures.clear
   end
 
   # The contents of the file a media reference points to, downloaded from where Cerebro stored it.
@@ -99,9 +106,7 @@ class CerebroReader
 
   # Deletes the item, if it exists.
   def delete_dataset_item(id)
-    perform(Net::HTTP::Delete.new(uri("/api/public/dataset-items/#{ERB::Util.url_encode(id)}")))
-  rescue NotFoundError
-    nil
+    delete("/api/public/dataset-items/#{ERB::Util.url_encode(id)}")
   end
 
 private
@@ -125,21 +130,9 @@ private
     end
   end
 
-  # The version of the prompt the definition describes, creating one only when no version carrying
-  # its labels matches it.
-  def prompt_version(definition)
-    current = prompt(definition.fetch("name"), label: definition.fetch("labels").first)
-    matches = current &&
-              current.slice("type", "prompt", "config") == definition.slice("type", "prompt", "config") &&
-              (definition.fetch("labels") - current.fetch("labels")).empty?
-    return current.fetch("version") if matches
-
-    post("/api/public/v2/prompts", definition).fetch("version")
-  end
-
-  # The prompt at the label, or nil when there is none.
-  def prompt(name, label:)
-    get("/api/public/v2/prompts/#{ERB::Util.url_encode(name)}", label:)
+  # Deletes what the path names, if it exists.
+  def delete(path)
+    perform(Net::HTTP::Delete.new(uri(path)))
   rescue NotFoundError
     nil
   end

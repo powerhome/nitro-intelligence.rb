@@ -133,33 +133,58 @@ module E2eHelpers
   end
 end
 
-# The requests the client sends to Cerebro's media API. A file goes there apart from the observation it
-# belongs to, so the observation's content does not show whether it was sent.
-module E2eMediaUploads
-  # Records each request that starts an upload, while a recording is under way.
-  module Recorder
+# What the client sends where the trace it records cannot show it. A file goes to Cerebro's media API
+# apart from the observation it belongs to, so the observation's content does not show whether it was
+# sent. A completion's parameters, such as a prompt's config, are not recorded on its observation.
+module E2eRecording
+  # Records each request that starts a media upload, with what it says of the file.
+  module MediaUploads
     def request(request, body = nil, &)
       if started? && request.method == "POST" && request.path.start_with?("/api/public/media")
-        E2eMediaUploads.recording&.push(JSON.parse(request.body))
+        E2eRecording.record(:media_uploads, JSON.parse(request.body))
       end
       super
     end
   end
 
-  class << self
-    attr_accessor :recording
+  # Records the parameters of each chat completion the client asks openai-ruby to create.
+  module ChatCompletions
+    def create(params)
+      E2eRecording.record(:chat_completions, params)
+      super
+    end
   end
 
-  # The block's value, and the uploads the client started while it ran.
-  def media_uploads
-    E2eMediaUploads.recording = []
-    [yield, E2eMediaUploads.recording]
+  class << self
+    attr_accessor :recordings
+
+    def record(kind, entry)
+      recordings&.dig(kind)&.push(entry)
+    end
+  end
+
+  # The block's value, and the media uploads the client started while it ran.
+  def media_uploads(&)
+    recording(:media_uploads, &)
+  end
+
+  # The block's value, and the parameters of the chat completions the client created while it ran.
+  def chat_completions(&)
+    recording(:chat_completions, &)
+  end
+
+private
+
+  def recording(kind)
+    E2eRecording.recordings = { kind => [] }
+    [yield, E2eRecording.recordings.fetch(kind)]
   ensure
-    E2eMediaUploads.recording = nil
+    E2eRecording.recordings = nil
   end
 end
 
-Net::HTTP.prepend(E2eMediaUploads::Recorder)
+Net::HTTP.prepend(E2eRecording::MediaUploads)
+OpenAI::Resources::Chat::Completions.prepend(E2eRecording::ChatCompletions)
 
 # What the specs send and how they judge what comes back.
 module E2eContent
@@ -286,7 +311,7 @@ RSpec.configure do |config|
   config.include E2eHelpers, :e2e
   config.include E2eExpectations, :e2e
   config.include E2eContent, :e2e
-  config.include E2eMediaUploads, :e2e
+  config.include E2eRecording, :e2e
   # Each example checks a whole feature, so a failure reports every part that is wrong, not just the first.
   config.define_derived_metadata(:e2e) { |metadata| metadata[:aggregate_failures] = true }
 
@@ -311,6 +336,9 @@ RSpec.configure do |config|
     webmock_states.push(webmock_settings.map { webmock.public_send(_1) })
     WebMock.allow_net_connect!
   end
+
+  # Prompts are saved under names of the example's own, so none outlives it.
+  config.after(:example, :e2e) { @cerebro&.delete_prompt_fixtures }
 
   config.after(:context, :e2e) do
     next unless defined?(WebMock) && webmock_states.any?
