@@ -105,12 +105,19 @@ jobs:
 
   # A failure on main, from the weekday run, a push or a manual run, has no PR to show it on, and
   # GitHub notifies only whoever last edited the schedule. It is reported in an issue for the
-  # repository's owners instead, one at a time: a further failure comments on the open one.
+  # repository's owners instead, one at a time: a further failure comments on the open one. A manual
+  # run of another branch reports nothing, since its failure says nothing of main.
   report:
     name: Report a failure on main
     needs: gateway
-    if: failure() && github.event_name != 'pull_request'
+    if: failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Reports run one at a time, so two failing runs, such as the weekday run and a push, cannot both
+    # find no open issue and each open one. GitHub keeps one report waiting and cancels any older one
+    # waiting behind it, which loses only a comment on the issue the running report opens or updates.
+    concurrency:
+      group: e2e-failure-report
+      cancel-in-progress: false
     permissions:
       issues: write
     steps:

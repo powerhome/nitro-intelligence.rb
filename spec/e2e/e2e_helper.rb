@@ -140,7 +140,7 @@ module E2eRecording
   module MediaUploads
     def request(request, body = nil, &)
       if started? && request.method == "POST" && request.path.start_with?("/api/public/media")
-        E2eRecording.record(:media_uploads, JSON.parse(request.body))
+        E2eRecording.record(:media_uploads) { JSON.parse(body || request.body) }
       end
       super
     end
@@ -149,7 +149,7 @@ module E2eRecording
   # Records the parameters of each chat completion the client asks openai-ruby to create.
   module ChatCompletions
     def create(params)
-      E2eRecording.record(:chat_completions, params)
+      E2eRecording.record(:chat_completions) { params }
       super
     end
   end
@@ -157,8 +157,11 @@ module E2eRecording
   class << self
     attr_accessor :recordings
 
-    def record(kind, entry)
-      recordings&.dig(kind)&.push(entry)
+    # Adds the block's value to what is being recorded of the kind. The block runs only while a spec
+    # records that kind, so a request no spec is watching goes out untouched.
+    def record(kind)
+      recorded = recordings&.dig(kind) or return
+      recorded.push(yield)
     end
   end
 
