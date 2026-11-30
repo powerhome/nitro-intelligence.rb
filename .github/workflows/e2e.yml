@@ -35,6 +35,9 @@ on:
       - "*.gemspec"
       - "Rakefile"
       - ".github/workflows/e2e.yml"
+  # 06:17 UTC on weekdays, before the working day in the US, so a failure is reported by the time
+  # anyone starts on it. Off the hour, since GitHub delays and can drop scheduled runs at the top of
+  # the hour, when most are queued.
   schedule:
     - cron: "17 6 * * 1-5"
   workflow_dispatch:
