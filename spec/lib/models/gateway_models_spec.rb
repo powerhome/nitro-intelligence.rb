@@ -112,6 +112,18 @@ RSpec.describe NitroIntelligence::GatewayModels do
       expect(NitroIntelligence.logger).to have_received(:debug).with(%r{broken/settings: malformed model_info})
     end
 
+    it "lets the first usable deployment of a group stand for it when an earlier one is malformed" do
+      allow(NitroIntelligence).to receive(:logger).and_return(instance_double(Logger, debug: nil))
+      stub_model_info(
+        body: { data: [
+          { "model_name" => "chat", "model_info" => { "mode" => "chat", "nitro_intelligence" => "oops" } },
+          { "model_name" => "chat", "model_info" => { "mode" => "chat" } },
+        ] }.to_json
+      )
+
+      expect(gateway_models.fetch).to eq([{ "name" => "chat", "type" => "text" }])
+    end
+
     it "raises when the gateway's answer has no data array" do
       stub_model_info(body: "{}")
 

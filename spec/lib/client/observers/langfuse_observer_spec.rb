@@ -228,6 +228,26 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
         end
       end
 
+      it "omits the fields of both the requested model and the response's model" do
+        dated = double("ModelConfig", omit_output_fields: [%i[provider_specific_fields detail]])
+        allow(fake_model_catalog).to receive(:lookup_by_name).with("gpt-4-2024-07-18", discover: false).and_return(dated)
+
+        expect(fake_generation).to receive(:output=).with({ provider_specific_fields: { detail: "[Truncated...]" } })
+
+        observer.observe("chat-completion", **default_args) do
+          ["result", { model: "gpt-4-2024-07-18", output: { provider_specific_fields: { detail: "secret" } } }]
+        end
+      end
+
+      it "skips an omitted path that a plain-text output cannot contain" do
+        allow(fake_model_config).to receive(:omit_output_fields).and_return([%i[provider_specific_fields detail], [:text]])
+
+        expect(fake_generation).to receive(:output=).with("the transcript")
+
+        result = observer.observe("transcription", **default_args) { ["result", { output: "the transcript" }] }
+        expect(result).to eq("result")
+      end
+
       it "never asks the gateway for a model while recording a response" do
         gateway_models = instance_double(NitroIntelligence::GatewayModels)
         allow(gateway_models).to receive(:fetch)

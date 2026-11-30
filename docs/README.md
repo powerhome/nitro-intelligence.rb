@@ -68,7 +68,7 @@ end
 
 ### Models
 
-The gateway decides which models a request may name and how the client uses them. The first time a request names a model, the client fetches the gateway's model list (`GET /model/info`) for `inference_api_key`, which holds every model the key can reach. It takes each model's type from its `mode` (chat, image generation, audio transcription, speech, embedding, rerank or decision) and its settings from `model_info.nitro_intelligence`: an image model's aspect ratios and resolutions, a text-to-speech model's voices and formats and their defaults, an embedding model's query and document prefixes, and the output fields left out of traces. Configure nothing about models: the gateway also chooses each kind of request's default.
+The gateway decides which models a request may name and how the client uses them. The first time a request names a model, the client fetches the gateway's model list (`GET /model/info`) for `inference_api_key`, which holds every model the key can reach. It takes each model's type from its `mode` (chat, image generation, audio transcription, speech, embedding, rerank or decision) and its settings from `model_info.nitro_intelligence`: an image model's aspect ratios and resolutions, a text-to-speech model's voices and formats and their defaults, an embedding model's query instruction template and query and document prefixes, and the output fields left out of traces. Configure nothing about models: the gateway also chooses each kind of request's default.
 
 A request that names no model uses the gateway's default for its kind: `nip/default-text` for chat, `nip/default-audio-transcription`, `nip/default-image`, `nip/default-text-to-speech`, `nip/default-decision`, `nip/default-embedding` and `nip/default-rerank`. Each is an alias the gateway points at NIP's current choice, and the client uses it like that model, with its settings; see [Default models](https://github.com/powerhome/nitro-intelligence/blob/main/docs/inference-gateway.md#default-models) in the gateway's docs. The model behind an alias can change when NIP changes its default, so name the model itself where your prompts or stored data depend on it. Your key reaches a default only if it reaches the model behind it. With observability, a request through a default is recorded in Cerebro under the alias; chat, image, decision and embedding requests then record the model the gateway's response names instead, as they do for any request.
 
@@ -242,8 +242,12 @@ Many embeddings models are trained to embed a search query differently from the 
 embeddings = client.embed_documents(documents: pages.map(&:description), parameters: { dimensions: 512 })
 embeddings.vectors # => [[0.012, -0.034, ...], ...], one per page
 
-# A query to search them with
-client.embed_query(query: "How do I request time off?", parameters: { dimensions: 512 }).vector # => [0.021, 0.008, ...]
+# A query to search them with, and what the search is for
+client.embed_query(
+  query: "How do I request time off?",
+  instruction: "Given an employee question, retrieve the HR policy that answers it",
+  parameters: { dimensions: 512 }
+).vector # => [0.021, 0.008, ...]
 ```
 
 `embed_query` also takes a list of queries, such as an evaluation set, and returns a vector for each in `vectors`. `embed_documents` also takes a single document.
@@ -253,7 +257,9 @@ client.embed_query(query: "How do I request time off?", parameters: { dimensions
 * **`dimensions`** shortens the vectors, for a model that supports it, as Qwen3-Embedding does. Embed queries and documents with the same model and the same `dimensions`, or the vectors cannot be compared.
 * **`batch_size`** caps how many inputs go in one request, 128 by default. A longer list is sent in several requests and returned as one result, recorded as one observation, so an index rebuild of a few thousand entries is one call.
 
-The client puts the query and document prefixes the gateway publishes for a model before each query's text and each document's, in the form the model was trained on. Qwen3-Embedding takes an instruction before each query and nothing before a document; E5 takes `"query: "` and `"passage: "`; OpenAI's models take neither. Vectors from different models cannot be compared, so name the model itself, such as `parameters: { model: "Qwen/Qwen3-Embedding-0.6B" }`, for vectors you store: the model behind `nip/default-embedding` can change, and switching models means embedding your stored documents again.
+Some models are trained to read an instruction before each query, describing the task the embedding is for. Qwen3-Embedding is one, and its [model card](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) recommends an instruction written for each use case; leaving it out costs a few percent in retrieval. Pass it as `embed_query`'s `instruction`: one sentence saying what the query should find, such as "Given a customer question, retrieve the help article that answers it". The client puts it into the `query_instruction_template` the gateway publishes for the model, at `{instruction}`, before each query; documents take no instruction. A model with no template refuses an instruction with `ArgumentError`. Use the same instruction for queries that perform the same retrieval task.
+
+Without an instruction, the client puts the query and document prefixes the gateway publishes for a model before each query's text and each document's, in the form the model was trained on. E5 takes `"query: "` and `"passage: "`; OpenAI's models take neither. Vectors from different models cannot be compared, so name the model itself, such as `parameters: { model: "Qwen/Qwen3-Embedding-0.6B" }`, for vectors you store: the model behind `nip/default-embedding` can change, and switching models means embedding your stored documents again.
 
 `embeddings.usage` holds `prompt_tokens` and `total_tokens` summed over every request, and `embeddings.responses` the gateway's responses, one per batch, each with its `last_response`. With observability enabled, each call is recorded in Cerebro as an embedding observation named `embed-query` or `embed-documents`, with the input as the model received it, prefix included, the input tokens as usage, the gateway's cost added up over every batch, and the number and size of the vectors as output. The vectors themselves are never recorded. If the gateway did not price every batch, the cost is left unset rather than undercounted. If a batch fails after others succeeded, the failed call still records what those cost before the error is raised.
 

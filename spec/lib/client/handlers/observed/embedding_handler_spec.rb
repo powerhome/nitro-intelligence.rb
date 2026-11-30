@@ -19,7 +19,14 @@ RSpec.describe NitroIntelligence::Client::Handlers::Observed::EmbeddingHandler d
 
   let(:model_config) do
     {
-      models: [{ name: "nip/default-embedding", type: "embedding", query_prefix: "Instruct: Find the page\nQuery:" }],
+      models: [
+        {
+          name: "nip/default-embedding", type: "embedding", query_prefix: "Instruct: Find the page
+Query:",
+          query_instruction_template: "Instruct: {instruction}
+Query:"
+        },
+      ],
     }
   end
 
@@ -59,6 +66,14 @@ RSpec.describe NitroIntelligence::Client::Handlers::Observed::EmbeddingHandler d
       ).and_yield(fake_embedding)
 
       handler.create(input_type: :query, input: "How do I request time off?")
+    end
+
+    it "records a query with its instruction in front, as the model received it" do
+      expect(fake_observer).to receive(:observe).with(
+        "embed-query", hash_including(input: "Instruct: Find the policy\nQuery:How do I request time off?")
+      ).and_yield(fake_embedding)
+
+      handler.create(input_type: :query, input: "How do I request time off?", parameters: { instruction: "Find the policy" })
     end
 
     it "sends the observation's trace ID with every batch" do
