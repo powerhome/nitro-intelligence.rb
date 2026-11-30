@@ -123,6 +123,13 @@ RSpec.describe NitroIntelligence::Client::Handlers::EmbeddingHandler do
       expect(embeddings_route).not_to have_been_requested
     end
 
+    it "ignores an instruction on documents, even for a model that takes none" do
+      handler.create(input_type: :document, input: "a", parameters: { model: "other/embedder", instruction: "x" })
+
+      expect(requests.first["input"]).to eq(["passage: a"])
+      expect(requests.first).not_to have_key("instruction")
+    end
+
     it "sends documents unchanged on a model with no document prefix" do
       handler.create(input_type: :document, input: ["Time off: request and track PTO"])
 

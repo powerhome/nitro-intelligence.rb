@@ -59,7 +59,7 @@ module NitroIntelligence
       return document_prefix unless input_type == :query
       return query_prefix if instruction.nil?
 
-      query_instruction_template.sub(INSTRUCTION_PLACEHOLDER) { instruction }
+      query_instruction_template.gsub(INSTRUCTION_PLACEHOLDER) { instruction }
     end
   end
 

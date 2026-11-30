@@ -51,7 +51,10 @@ module NitroIntelligence
             raise ArgumentError, "input_type must be one of #{INPUT_TYPES.inspect}"
           end
 
-          validate_instruction!(parameters[:instruction], model) unless parameters[:instruction].nil?
+          # Documents take no instruction, so one in a parameters hash shared with queries is ignored.
+          if input_type == :query && !parameters[:instruction].nil?
+            validate_instruction!(parameters[:instruction], model)
+          end
           validate_input!(input)
           validate_batch_size!(parameters[:batch_size])
         end

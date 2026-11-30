@@ -133,6 +133,12 @@ RSpec.describe NitroIntelligence::EmbeddingModel do
       expect(qwen.prefix_for(:query, instruction: "Find the policy")).to eq("Instruct: Find the policy\nQuery:")
     end
 
+    it "fills every placeholder in a template that repeats it" do
+      model = described_class.new(name: "x", query_instruction_template: "{instruction}: {instruction}\n")
+
+      expect(model.prefix_for(:query, instruction: "Find \\1")).to eq("Find \\1: Find \\1\n")
+    end
+
     it "gives documents their own prefix whatever the instruction" do
       expect(qwen.prefix_for(:document, instruction: "Find the policy")).to eq("")
     end
