@@ -60,27 +60,27 @@ module NitroIntelligence
   private
 
     # The gateway lists every deployment of a group, in the order it tries them. Their settings
-    # are the same, so the first stands for the group. A setting published as null is treated as
-    # not published, so the model takes its default. A deployment whose entry, `model_info` or
-    # settings are not objects is left out, and the other models stay usable.
+    # are the same, so the first usable one stands for the group. A setting published as null is
+    # treated as not published, so the model takes its default. A deployment whose entry,
+    # `model_info` or settings are not objects is left out, and the other models stay usable.
     def parse(payload)
       data = payload["data"] if payload.is_a?(Hash)
       raise Error, "Unreadable model list: no data array" unless data.is_a?(Array)
 
-      data.grep(Hash).uniq { |deployment| deployment["model_name"] }.filter_map do |deployment|
-        model_info = deployment["model_info"] || {}
-        settings = model_info[SETTINGS_KEY] || {} if model_info.is_a?(Hash)
-        unless settings.is_a?(Hash)
-          NitroIntelligence.logger.debug("Leaving out gateway model #{deployment['model_name']}: malformed model_info")
-          next
-        end
+      data.grep(Hash).filter_map { |deployment| parse_deployment(deployment) }.uniq { |model| model["name"] }
+    end
 
-        settings = settings.compact
-        type = settings["type"] || TYPES[model_info["mode"]]
-        next unless type
-
-        settings.merge("name" => deployment["model_name"], "type" => type)
+    def parse_deployment(deployment)
+      model_info = deployment["model_info"] || {}
+      settings = model_info[SETTINGS_KEY] || {} if model_info.is_a?(Hash)
+      unless settings.is_a?(Hash)
+        NitroIntelligence.logger.debug("Leaving out gateway model #{deployment['model_name']}: malformed model_info")
+        return
       end
+
+      settings = settings.compact
+      type = settings["type"] || TYPES[model_info["mode"]]
+      settings.merge("name" => deployment["model_name"], "type" => type) if type
     end
   end
 end

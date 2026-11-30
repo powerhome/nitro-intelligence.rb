@@ -184,23 +184,28 @@ module NitroIntelligence
           error.headers&.[](LITELLM_CALL_ID_HEADER)
         end
 
-        # The model is looked up by the name the request gave, which the catalog already resolved
-        # before sending it, and only then by the response's, which a provider may give in a dated
-        # form. Neither lookup asks the gateway, so recording a response never blocks or fails on it.
+        # Omits the fields of both the model the request named, which the catalog already resolved
+        # before sending it, and the model the response names, which a provider may give in a dated
+        # form with fields of its own. Neither lookup asks the gateway, so recording a response never
+        # blocks or fails on it. A path the output cannot contain, such as any path into a
+        # transcript's plain text, is skipped.
         def handle_truncation(output, *model_names)
           catalog = NitroIntelligence.model_catalog
-          model = model_names.compact.uniq.lazy.filter_map do |name|
-            catalog.lookup_by_name(name, discover: false)
-          end.first
+          omit_output_fields = model_names.compact.uniq.flat_map do |name|
+            catalog.lookup_by_name(name, discover: false)&.omit_output_fields || []
+          end
 
-          return unless model&.omit_output_fields
-
-          model.omit_output_fields.each do |omit_output_field|
+          omit_output_fields.uniq.each do |omit_output_field|
+            parent = omit_output_field[0...-1].reduce(output) { |node, key| child(node, key) }
             last_key = omit_output_field.last
-            parent_keys = omit_output_field[0...-1]
-            parent = parent_keys.empty? ? output : output.dig(*parent_keys)
-
             parent[last_key] = "[Truncated...]" if parent.is_a?(Hash) && parent.key?(last_key)
+          end
+        end
+
+        def child(node, key)
+          case node
+          when Hash then node[key]
+          when Array then node[key] if key.is_a?(Integer)
           end
         end
       end
