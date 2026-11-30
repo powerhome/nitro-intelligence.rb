@@ -34,41 +34,52 @@ RSpec.describe "NitroIntelligence::Client#chat", :e2e do
   end
 
   context "with a prompt managed in Cerebro" do
-    let(:prompt_name) { "nitro-intelligence.rb e2e" }
-    let(:compiled_messages) do
-      [
-        { "role" => "system", "content" => "You answer with exactly one word." },
-        { "role" => "user", "content" => message },
-      ]
+    # Production and the "e2e" label are on different versions with different system messages, so the
+    # version and messages a completion records show which one the client used.
+    let(:system_messages) do
+      { production: "You answer with exactly one word.", e2e: "You answer with a single word." }
     end
-    let!(:version) do
-      cerebro.prompt_version(
-        name: prompt_name,
-        type: "chat",
-        prompt: [
-          { role: "system", content: "You answer with exactly one word." },
-          { role: "user", content: "Reply with the single word {{word}} and nothing else." },
-        ],
-        config: { max_tokens: 1000 },
-        labels: %w[production e2e]
-      )
+    let!(:fixture) do
+      definitions = system_messages.map do |label, system|
+        {
+          type: "chat",
+          prompt: [
+            { role: "system", content: system },
+            { role: "user", content: "Reply with the single word {{word}} and nothing else." },
+          ],
+          config: { max_tokens: 1000 },
+          labels: [label.to_s],
+        }
+      end
+      cerebro.prompt_fixture("nitro-intelligence.rb e2e", *definitions)
+    end
+    let(:prompt_name) { fixture.name }
+    let(:versions) { system_messages.keys.zip(fixture.versions).to_h }
+
+    def compiled_messages(label)
+      [{ "role" => "system", "content" => system_messages.fetch(label) }, { "role" => "user", "content" => message }]
     end
 
-    def expect_prompted_completion(response)
+    def expect_prompted_completion(response, label:)
       expect(response.choices.first.message.content).to match(/pong/i)
 
+      version = versions.fetch(label)
       generation = recorded_request("chat-completion")
       expect_request(generation, name: "chat-completion")
       expect(generation).to include("promptName" => prompt_name, "promptVersion" => version)
-      expect(CerebroReader.parse(generation["input"])).to eq(compiled_messages)
+      expect(CerebroReader.parse(generation["input"])).to eq(compiled_messages(label))
       expect_metadata(generation, prompt_name:, prompt_version: version)
       expect_accounted(generation, response)
+    end
+
+    it "keeps the prompt's labels on versions of their own" do
+      expect(versions.fetch(:e2e)).not_to eq(versions.fetch(:production))
     end
 
     it "compiles the production prompt, applies its config and links the completion to its version" do
       response = client.chat(parameters: { prompt_name:, prompt_variables: { word: "pong" }, **trace_parameters })
 
-      expect_prompted_completion(response)
+      expect_prompted_completion(response, label: :production)
     end
 
     it "uses the prompt at the label asked for" do
@@ -76,15 +87,17 @@ RSpec.describe "NitroIntelligence::Client#chat", :e2e do
         parameters: { prompt_name:, prompt_label: "e2e", prompt_variables: { word: "pong" }, **trace_parameters }
       )
 
-      expect_prompted_completion(response)
+      expect_prompted_completion(response, label: :e2e)
     end
 
     it "uses the prompt at the version asked for" do
       response = client.chat(
-        parameters: { prompt_name:, prompt_version: version, prompt_variables: { word: "pong" }, **trace_parameters }
+        parameters: {
+          prompt_name:, prompt_version: versions.fetch(:e2e), prompt_variables: { word: "pong" }, **trace_parameters
+        }
       )
 
-      expect_prompted_completion(response)
+      expect_prompted_completion(response, label: :e2e)
     end
 
     it "falls back to another prompt when the one asked for does not exist" do
@@ -95,15 +108,17 @@ RSpec.describe "NitroIntelligence::Client#chat", :e2e do
         }
       )
 
-      expect_prompted_completion(response)
+      expect_prompted_completion(response, label: :production)
     end
 
     it "reads the prompt with its version, labels and config" do
       prompt = client.prompt(prompt_name, label: "e2e")
 
-      expect(prompt).to have_attributes(name: prompt_name, type: "chat", version:, config: { max_tokens: 1000 })
-      expect(prompt.labels).to include("production", "e2e")
-      expect(prompt.compile(word: "pong").map(&:deep_stringify_keys)).to eq(compiled_messages)
+      expect(prompt).to have_attributes(name: prompt_name, type: "chat", version: versions.fetch(:e2e),
+                                        config: { max_tokens: 1000 })
+      expect(prompt.labels).to include("e2e")
+      expect(prompt.labels).not_to include("production")
+      expect(prompt.compile(word: "pong").map(&:deep_stringify_keys)).to eq(compiled_messages(:e2e))
     end
   end
 

@@ -133,6 +133,34 @@ module E2eHelpers
   end
 end
 
+# The requests the client sends to Cerebro's media API. A file goes there apart from the observation it
+# belongs to, so the observation's content does not show whether it was sent.
+module E2eMediaUploads
+  # Records each request that starts an upload, while a recording is under way.
+  module Recorder
+    def request(request, body = nil, &)
+      if started? && request.method == "POST" && request.path.start_with?("/api/public/media")
+        E2eMediaUploads.recording&.push(JSON.parse(request.body))
+      end
+      super
+    end
+  end
+
+  class << self
+    attr_accessor :recording
+  end
+
+  # The block's value, and the uploads the client started while it ran.
+  def media_uploads
+    E2eMediaUploads.recording = []
+    [yield, E2eMediaUploads.recording]
+  ensure
+    E2eMediaUploads.recording = nil
+  end
+end
+
+Net::HTTP.prepend(E2eMediaUploads::Recorder)
+
 # What the specs send and how they judge what comes back.
 module E2eContent
   def cosine_similarity(left, right)
@@ -258,6 +286,7 @@ RSpec.configure do |config|
   config.include E2eHelpers, :e2e
   config.include E2eExpectations, :e2e
   config.include E2eContent, :e2e
+  config.include E2eMediaUploads, :e2e
   # Each example checks a whole feature, so a failure reports every part that is wrong, not just the first.
   config.define_derived_metadata(:e2e) { |metadata| metadata[:aggregate_failures] = true }
 

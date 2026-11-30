@@ -36,7 +36,7 @@ RSpec.describe "NitroIntelligence::Client#text_to_speech and #transcribe_audio",
   end
 
   it "speaks text that transcribes back to the same words, and records both requests in one trace" do
-    audio, transcription = round_trip(client)
+    (audio, transcription), uploads = media_uploads { round_trip(client) }
 
     expect(words(transcription.text)).to include("quick", "brown", "fox", "lazy", "dog")
 
@@ -48,6 +48,12 @@ RSpec.describe "NitroIntelligence::Client#text_to_speech and #transcribe_audio",
     # The audio is uploaded to Cerebro, and the output refers to it.
     expect(CerebroReader.parse(speech["output"]))
       .to match(%r{\A@@@langfuseMedia:type=audio/[^|]+\|id=[^|]+\|source=bytes@@@\z})
+    expect(cerebro.media(speech["output"])).to eq(audio.string.b)
+    # The transcription uploads the same audio as its input, which its observation does not refer to.
+    expect(uploads).to contain_exactly(
+      include("observationId" => speech["id"], "field" => "output"),
+      include("observationId" => observation_named(observations, "audio-transcription")["id"], "field" => "input")
+    )
 
     recognition = observation_named(observations, "audio-transcription")
     expect_recognition(recognition, transcription)
@@ -56,22 +62,24 @@ RSpec.describe "NitroIntelligence::Client#text_to_speech and #transcribe_audio",
   end
 
   context "with text prompts managed in Cerebro" do
-    let(:speech_prompt) { "nitro-intelligence.rb e2e speech" }
-    let(:transcription_prompt) { "nitro-intelligence.rb e2e transcription" }
-    let!(:speech_version) do
-      cerebro.prompt_version(name: speech_prompt, type: "text", prompt: "Read this {{manner}}.", config: {},
-                             labels: ["production"])
+    let!(:speech_prompt) do
+      cerebro.prompt_fixture(
+        "nitro-intelligence.rb e2e speech",
+        { type: "text", prompt: "Read this {{manner}}.", config: {}, labels: ["production"] }
+      )
     end
-    let!(:transcription_version) do
-      cerebro.prompt_version(name: transcription_prompt, type: "text", prompt: "A pangram about a {{animal}}",
-                             config: {}, labels: ["production"])
+    let!(:transcription_prompt) do
+      cerebro.prompt_fixture(
+        "nitro-intelligence.rb e2e transcription",
+        { type: "text", prompt: "A pangram about a {{animal}}", config: {}, labels: ["production"] }
+      )
     end
 
     it "speaks with the speech prompt's instructions, transcribes with the transcription prompt, and links both" do
       audio, transcription = round_trip(
         client,
-        speech_parameters: { prompt_name: speech_prompt, prompt_variables: { manner: "calmly" } },
-        transcription_parameters: { prompt_name: transcription_prompt, prompt_variables: { animal: "fox" } },
+        speech_parameters: { prompt_name: speech_prompt.name, prompt_variables: { manner: "calmly" } },
+        transcription_parameters: { prompt_name: transcription_prompt.name, prompt_variables: { animal: "fox" } },
         message: "and a dog."
       )
 
@@ -81,11 +89,12 @@ RSpec.describe "NitroIntelligence::Client#text_to_speech and #transcribe_audio",
 
       speech = observation_named(observations, "text-to-speech")
       expect_speech(speech, audio)
-      expect(speech).to include("promptName" => speech_prompt, "promptVersion" => speech_version)
+      expect(speech).to include("promptName" => speech_prompt.name, "promptVersion" => speech_prompt.versions.first)
 
       recognition = observation_named(observations, "audio-transcription")
       expect_recognition(recognition, transcription)
-      expect(recognition).to include("promptName" => transcription_prompt, "promptVersion" => transcription_version)
+      expect(recognition).to include("promptName" => transcription_prompt.name,
+                                     "promptVersion" => transcription_prompt.versions.first)
       # The compiled prompt leads the caller's message.
       expect(CerebroReader.parse(recognition["input"])).to eq("A pangram about a fox and a dog.")
     end
@@ -93,7 +102,9 @@ RSpec.describe "NitroIntelligence::Client#text_to_speech and #transcribe_audio",
 
   context "with a project that masks content" do
     it "records both requests' usage and cost but neither's content, and uploads no audio" do
-      audio, transcription = round_trip(masked_client)
+      (audio, transcription), uploads = media_uploads { round_trip(masked_client) }
+
+      expect(uploads).to be_empty
 
       expect(words(transcription.text)).to include("quick", "brown", "fox", "lazy", "dog")
 

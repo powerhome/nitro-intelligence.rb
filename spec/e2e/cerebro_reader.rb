@@ -1,3 +1,4 @@
+require "digest"
 require "erb"
 require "json"
 require "net/http"
@@ -59,17 +60,30 @@ class CerebroReader
     end
   end
 
-  # The version of the prompt the definition describes, creating one only when no version carrying
-  # its labels matches it, so runs share one version instead of adding one each.
-  def prompt_version(definition)
-    definition = definition.deep_stringify_keys
-    current = prompt(definition.fetch("name"), label: definition.fetch("labels").first)
-    matches = current &&
-              current.slice("type", "prompt", "config") == definition.slice("type", "prompt", "config") &&
-              (definition.fetch("labels") - current.fetch("labels")).empty?
-    return current.fetch("version") if matches
+  # Langfuse's reference to a file uploaded through its media API.
+  MEDIA_REFERENCE = /@@@langfuseMedia:type=[^|]+\|id=([^|]+)\|source=bytes@@@/
 
-    post("/api/public/v2/prompts", definition).fetch("version")
+  # A prompt the specs use, and the version each of its definitions has.
+  PromptFixture = Data.define(:name, :versions)
+
+  # Saves a prompt with a version for each definition, under a name that carries a digest of them.
+  # Runs with the same definitions share the prompt and its versions instead of adding one each, and
+  # runs with different ones, such as a pull request changing them alongside a scheduled run, use
+  # prompts of their own, so neither moves a label the other is about to read.
+  def prompt_fixture(name, *definitions)
+    definitions = definitions.map(&:deep_stringify_keys)
+    name = "#{name} #{Digest::SHA256.hexdigest(JSON.generate(definitions))[0, 12]}"
+    PromptFixture.new(name:, versions: definitions.map { prompt_version(_1.merge("name" => name)) })
+  end
+
+  # The contents of the file a media reference points to, downloaded from where Cerebro stored it.
+  def media(reference)
+    id = reference[MEDIA_REFERENCE, 1] or raise ArgumentError, "not a media reference: #{reference}"
+    url = URI(get("/api/public/media/#{ERB::Util.url_encode(id)}").fetch("url"))
+    response = Net::HTTP.get_response(url)
+    raise "Downloading media #{id} answered #{response.code}: #{response.body}" unless response.is_a?(Net::HTTPSuccess)
+
+    response.body.b
   end
 
   # Creates the dataset unless it exists.
@@ -109,6 +123,18 @@ private
 
       sleep POLL_INTERVAL
     end
+  end
+
+  # The version of the prompt the definition describes, creating one only when no version carrying
+  # its labels matches it.
+  def prompt_version(definition)
+    current = prompt(definition.fetch("name"), label: definition.fetch("labels").first)
+    matches = current &&
+              current.slice("type", "prompt", "config") == definition.slice("type", "prompt", "config") &&
+              (definition.fetch("labels") - current.fetch("labels")).empty?
+    return current.fetch("version") if matches
+
+    post("/api/public/v2/prompts", definition).fetch("version")
   end
 
   # The prompt at the label, or nil when there is none.

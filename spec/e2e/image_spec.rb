@@ -30,42 +30,57 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     expect(generation.dig("costDetails", "total")).to be_positive
   end
 
+  # The output refers to the generated image, uploaded to Cerebro in place of its base64.
+  def expect_uploaded_output(generation, result)
+    references = generation["output"].scan(media_reference)
+    expect(references.size).to eq(1)
+    expect(generation["output"]).not_to include("base64,")
+    expect(cerebro.media(references.first)).to eq(result.generated_image&.byte_string&.b) if references.one?
+  end
+
   it "returns a generated image, and records it with the image uploaded to Cerebro" do
-    result = client.generate_image(message: "A plain red square on a white background.", parameters: image_parameters)
+    result, uploads = media_uploads do
+      client.generate_image(message: "A plain red square on a white background.", parameters: image_parameters)
+    end
 
     generation = recorded_request("image-generation")
     expect_image_generation(generation, result)
     expect(CerebroReader.parse(generation["input"])).to eq(
       [{ "role" => "user", "content" => [{ "type" => "text", "text" => "A plain red square on a white background." }] }]
     )
-    # The image is uploaded to Cerebro, and the output refers to it in place of its base64.
-    expect(generation["output"].scan(media_reference).size).to eq(1)
-    expect(generation["output"]).not_to include("base64,")
+    expect_uploaded_output(generation, result)
+    expect(uploads).to contain_exactly(include("observationId" => generation["id"], "field" => "output"))
   end
 
   it "edits a target image after a reference image, and records all three uploaded to Cerebro" do
     target = drawn_image("rectangle 64,64 192,192", fill: "red")
     reference = drawn_image("circle 128,128 128,48", fill: "blue")
 
-    result = client.generate_image(
-      message: "Repaint the square in the first image the color of the circle in the second.",
-      target_image: target, reference_images: [reference], parameters: { resolution: "512", **trace_parameters }
-    )
+    result, uploads = media_uploads do
+      client.generate_image(
+        message: "Repaint the square in the first image the color of the circle in the second.",
+        target_image: target, reference_images: [reference], parameters: { resolution: "512", **trace_parameters }
+      )
+    end
 
     generation = recorded_request("image-generation")
     expect_image_generation(generation, result)
-    # The target and reference images are uploaded too, and the input refers to them.
-    expect(generation["input"].scan(media_reference).size).to eq(2)
+    # The target and reference images are uploaded too, and the input refers to them in its order.
+    expect(generation["input"].scan(media_reference).map { cerebro.media(_1) }).to eq([target.b, reference.b])
     expect(generation["input"]).not_to include("base64,")
-    expect(generation["output"].scan(media_reference).size).to eq(1)
+    expect_uploaded_output(generation, result)
+    expect(uploads.pluck("field")).to contain_exactly("input", "input", "output")
+    expect(uploads.pluck("observationId")).to all(eq(generation["id"]))
   end
 
   context "with a text prompt managed in Cerebro" do
-    let(:prompt_name) { "nitro-intelligence.rb e2e image" }
-    let!(:version) do
-      cerebro.prompt_version(name: prompt_name, type: "text", prompt: "Draw on a {{background}} background.",
-                             config: {}, labels: ["production"])
+    let!(:fixture) do
+      cerebro.prompt_fixture(
+        "nitro-intelligence.rb e2e image",
+        { type: "text", prompt: "Draw on a {{background}} background.", config: {}, labels: ["production"] }
+      )
     end
+    let(:prompt_name) { fixture.name }
 
     it "draws with the prompt as the system message, and links the generation to its version" do
       result = client.generate_image(
@@ -75,7 +90,7 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
 
       generation = recorded_request("image-generation")
       expect_image_generation(generation, result)
-      expect(generation).to include("promptName" => prompt_name, "promptVersion" => version)
+      expect(generation).to include("promptName" => prompt_name, "promptVersion" => fixture.versions.first)
       expect(CerebroReader.parse(generation["input"]).first).to eq(
         "role" => "system", "content" => "Draw on a white background."
       )
@@ -84,8 +99,12 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
 
   context "with a project that masks content" do
     it "records the generation's usage and cost but none of its content, and uploads no image" do
-      result = masked_client.generate_image(message: "A plain red square on a white background.",
-                                            parameters: image_parameters)
+      result, uploads = media_uploads do
+        masked_client.generate_image(message: "A plain red square on a white background.",
+                                     parameters: image_parameters)
+      end
+
+      expect(uploads).to be_empty
 
       generation = recorded_request("image-generation")
       expect_image_generation(generation, result)
