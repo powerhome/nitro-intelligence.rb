@@ -180,7 +180,8 @@ private
     end
 
     case response
-    when Net::HTTPSuccess then JSON.parse(response.body)
+    # A delete answers 204, with no body.
+    when Net::HTTPSuccess then response.body.presence && JSON.parse(response.body)
     when Net::HTTPNotFound then raise NotFoundError, "#{request.path}: #{response.body}"
     when Net::HTTPTooManyRequests, Net::HTTPUnprocessableEntity, Net::HTTPServerError
       raise TransientError, "Cerebro answered #{response.code}: #{response.body}"
