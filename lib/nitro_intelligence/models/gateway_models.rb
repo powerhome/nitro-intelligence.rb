@@ -61,14 +61,21 @@ module NitroIntelligence
 
     # The gateway lists every deployment of a group, in the order it tries them. Their settings
     # are the same, so the first stands for the group. A setting published as null is treated as
-    # not published, so the model takes its default.
+    # not published, so the model takes its default. A deployment whose entry, `model_info` or
+    # settings are not objects is left out, and the other models stay usable.
     def parse(payload)
       data = payload["data"] if payload.is_a?(Hash)
       raise Error, "Unreadable model list: no data array" unless data.is_a?(Array)
 
-      data.uniq { |deployment| deployment["model_name"] }.filter_map do |deployment|
-        model_info = deployment["model_info"].to_h
-        settings = model_info[SETTINGS_KEY].to_h.compact
+      data.grep(Hash).uniq { |deployment| deployment["model_name"] }.filter_map do |deployment|
+        model_info = deployment["model_info"] || {}
+        settings = model_info[SETTINGS_KEY] || {} if model_info.is_a?(Hash)
+        unless settings.is_a?(Hash)
+          NitroIntelligence.logger.debug("Leaving out gateway model #{deployment['model_name']}: malformed model_info")
+          next
+        end
+
+        settings = settings.compact
         type = settings["type"] || TYPES[model_info["mode"]]
         next unless type
 
