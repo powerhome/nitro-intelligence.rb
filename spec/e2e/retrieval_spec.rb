@@ -6,11 +6,12 @@ RSpec.describe "NitroIntelligence::Client retrieval", :e2e do
   let(:query) { "How do I book vacation days?" }
   let(:answer) { "To request time off, submit a PTO request in the HR portal for your manager to approve." }
   let(:cafeteria) { "The cafeteria on the second floor serves lunch from noon until two." }
+  let(:instruction) { "Given an employee question, retrieve the HR policy that answers it" }
 
   describe "#embed_query and #embed_documents" do
-    it "places a query closer to the document that answers it, and records each call as an embedding" do
+    it "places a query, with its instruction, closer to the document that answers it, and records each call" do
       documents = client.embed_documents(documents: [answer, cafeteria], parameters: trace_parameters)
-      embedded_query = client.embed_query(query:, parameters: trace_parameters)
+      embedded_query = client.embed_query(query:, instruction:, parameters: trace_parameters)
 
       expect(documents.vectors.map(&:size)).to all(eq(embedded_query.vector.size))
       expect(cosine_similarity(embedded_query.vector, documents.vectors[0]))
@@ -29,9 +30,10 @@ RSpec.describe "NitroIntelligence::Client retrieval", :e2e do
       end
       expect(CerebroReader.parse(observation_named(observations, "embed-documents")["input"]))
         .to eq([answer, cafeteria])
-      # The query is embedded with the model's query instruction, and Cerebro records what the model saw.
+      # The query is embedded after the instruction, in the model's form for one, and Cerebro records
+      # what the model saw. Documents take no instruction.
       expect(CerebroReader.parse(observation_named(observations, "embed-query")["input"]))
-        .to start_with("Instruct:").and(end_with(query))
+        .to eq("Instruct: #{instruction}\nQuery:#{query}")
     end
   end
 

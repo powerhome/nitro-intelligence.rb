@@ -56,8 +56,7 @@ module E2eHelpers
       {
         "name" => EMBEDDING_MODEL,
         "type" => "embedding",
-        "query_prefix" => "Instruct: Given a web search query, retrieve relevant passages that answer the " \
-                          "query\nQuery:",
+        "query_instruction_template" => "Instruct: {instruction}\nQuery:",
       },
       { "name" => RERANK_MODEL, "type" => "rerank" },
       { "name" => UNKNOWN_MODEL, "type" => "text" },
