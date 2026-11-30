@@ -169,6 +169,11 @@ private
   # Langfuse answers a query it gave up on under load with 422. Any other client error means the
   # request itself is wrong, as a retired endpoint's 404 is, so it fails at once rather than being
   # mistaken for data not ingested yet.
+  # A delete answers 204, with no body.
+  def parse_body(response)
+    JSON.parse(response.body) if response.body.present?
+  end
+
   def send_request(request)
     request["Authorization"] = "Basic #{@project.auth_token}"
     begin
@@ -180,8 +185,7 @@ private
     end
 
     case response
-    # A delete answers 204, with no body.
-    when Net::HTTPSuccess then response.body.presence && JSON.parse(response.body)
+    when Net::HTTPSuccess then parse_body(response)
     when Net::HTTPNotFound then raise NotFoundError, "#{request.path}: #{response.body}"
     when Net::HTTPTooManyRequests, Net::HTTPUnprocessableEntity, Net::HTTPServerError
       raise TransientError, "Cerebro answered #{response.code}: #{response.body}"
