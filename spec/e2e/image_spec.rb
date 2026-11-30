@@ -4,13 +4,30 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
   include_context "with a traced request"
 
   let(:media_reference) { %r{@@@langfuseMedia:type=image/[^|]+\|id=[^|]+\|source=bytes@@@} }
-  let(:image_parameters) { { aspect_ratio: "1:1", resolution: "512", **trace_parameters } }
 
-  # The model can answer in text alone, so a missing image is reported with what it said instead,
-  # as the generation recorded it.
+  # Read on each request, so a request made again goes under the trace {#generate} starts for it.
+  def image_parameters
+    { aspect_ratio: "1:1", resolution: "512", **trace_parameters }
+  end
+
+  # Asks for an image, recording the media uploads it starts. The model sometimes answers in text
+  # alone, which says nothing about the client, so a request that returns no image is made once more,
+  # under a trace of its own, before the example fails on it.
+  def generate(&)
+    result, uploads = media_uploads(&)
+    return [result, uploads] if result.generated_image
+
+    retrace
+    media_uploads(&)
+  end
+
+  # A missing image is reported with what the model said instead, as the generation recorded it, where
+  # the project records content.
   def expect_image(result, generation)
     image = result.generated_image
-    expect(image).not_to be_nil, "The model returned no image. The generation recorded: #{generation['output']}"
+    masked = CerebroReader.parse(generation["output"]) == "[masked]"
+    said = " The generation recorded: #{generation['output']}" unless masked
+    expect(image).not_to be_nil, "The model returned no image, twice.#{said}"
     return unless image
 
     expect(image.mime_type).to start_with("image/")
@@ -39,7 +56,7 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
   end
 
   it "returns a generated image, and records it with the image uploaded to Cerebro" do
-    result, uploads = media_uploads do
+    result, uploads = generate do
       client.generate_image(message: "A plain red square on a white background.", parameters: image_parameters)
     end
 
@@ -56,7 +73,7 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     target = drawn_image("rectangle 64,64 192,192", fill: "red")
     reference = drawn_image("circle 128,128 128,48", fill: "blue")
 
-    result, uploads = media_uploads do
+    result, uploads = generate do
       client.generate_image(
         message: "Repaint the square in the first image the color of the circle in the second.",
         target_image: target, reference_images: [reference], parameters: { resolution: "512", **trace_parameters }
@@ -83,10 +100,12 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     let(:prompt_name) { fixture.name }
 
     it "draws with the prompt as the system message, and links the generation to its version" do
-      result = client.generate_image(
-        message: "A plain red square.",
-        parameters: { prompt_name:, prompt_variables: { background: "white" }, **image_parameters }
-      )
+      result, = generate do
+        client.generate_image(
+          message: "A plain red square.",
+          parameters: { prompt_name:, prompt_variables: { background: "white" }, **image_parameters }
+        )
+      end
 
       generation = recorded_request("image-generation")
       expect_image_generation(generation, result)
@@ -99,7 +118,7 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
 
   context "with a project that masks content" do
     it "records the generation's usage and cost but none of its content, and uploads no image" do
-      result, uploads = media_uploads do
+      result, uploads = generate do
         masked_client.generate_image(message: "A plain red square on a white background.",
                                      parameters: image_parameters)
       end

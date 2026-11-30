@@ -264,13 +264,28 @@ RSpec.shared_context "with a traced request" do
     NitroIntelligence::Client.new(observability_project_slug: E2eHelpers::MASKED_OBSERVABILITY_PROJECT_SLUG,
                                   inference_timeout: 120)
   end
-  let(:trace_seed) { new_trace_seed }
-  let(:trace_id) { NitroIntelligence::Trace.create_id(seed: trace_seed) }
   let(:trace_name) { "nitro-intelligence.rb e2e: #{RSpec.current_example.description}" }
   let(:user_id) { "nitro-intelligence.rb-e2e" }
   let(:session_id) { "nitro-intelligence.rb-e2e-#{ENV.fetch('GITHUB_RUN_ID', 'local')}" }
   let(:tags) { %w[e2e nitro-intelligence.rb] }
-  let(:trace_parameters) { { trace_seed:, trace_name:, user_id:, session_id:, tags:, metadata: e2e_metadata } }
+
+  # The trace the example's requests are recorded under. {#retrace} starts another, so that a request
+  # made again is read back on its own.
+  def trace_seed
+    @trace_seed ||= new_trace_seed
+  end
+
+  def trace_id
+    NitroIntelligence::Trace.create_id(seed: trace_seed)
+  end
+
+  def trace_parameters
+    { trace_seed:, trace_name:, user_id:, session_id:, tags:, metadata: e2e_metadata }
+  end
+
+  def retrace
+    @trace_seed = nil
+  end
 
   # Reads back the trace once each named observation has finished and been priced or, for a failed
   # request, marked as failed.
