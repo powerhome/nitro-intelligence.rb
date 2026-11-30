@@ -60,11 +60,15 @@ module NitroIntelligence
   private
 
     # The gateway lists every deployment of a group, in the order it tries them. Their settings
-    # are the same, so the first stands for the group.
+    # are the same, so the first stands for the group. A setting published as null is treated as
+    # not published, so the model takes its default.
     def parse(payload)
-      payload.fetch("data", []).uniq { |deployment| deployment["model_name"] }.filter_map do |deployment|
+      data = payload["data"] if payload.is_a?(Hash)
+      raise Error, "Unreadable model list: no data array" unless data.is_a?(Array)
+
+      data.uniq { |deployment| deployment["model_name"] }.filter_map do |deployment|
         model_info = deployment["model_info"].to_h
-        settings = model_info[SETTINGS_KEY].to_h
+        settings = model_info[SETTINGS_KEY].to_h.compact
         type = settings["type"] || TYPES[model_info["mode"]]
         next unless type
 
