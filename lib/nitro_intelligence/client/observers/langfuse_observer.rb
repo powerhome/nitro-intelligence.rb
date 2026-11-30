@@ -65,7 +65,7 @@ module NitroIntelligence
             record_input(generation, input)
 
             result, trace_attributes = observe_failures(generation) { yield(generation) }
-            record_result(generation, trace_attributes)
+            record_result(generation, trace_attributes, requested_model: model)
 
             result
           end
@@ -78,14 +78,14 @@ module NitroIntelligence
         # the gateway omits the header entirely for a deployment it has no price for,
         # and writing a zero there would read as a free request rather than an
         # unpriced one.
-        def record_result(generation, trace_attributes)
+        def record_result(generation, trace_attributes, requested_model: nil)
           return unless trace_attributes
 
           trace_attributes = masked(trace_attributes)
 
           # Truncation trims fields out of an output that a masked project does not record.
           unless project.mask_content?
-            handle_truncation(trace_attributes[:input], trace_attributes[:output], trace_attributes[:model])
+            handle_truncation(trace_attributes[:output], requested_model, trace_attributes[:model])
           end
 
           RECORDED_ATTRIBUTES.each do |name|
@@ -184,8 +184,14 @@ module NitroIntelligence
           error.headers&.[](LITELLM_CALL_ID_HEADER)
         end
 
-        def handle_truncation(_input, output, model_name)
-          model = NitroIntelligence.model_catalog.lookup_by_name(model_name)
+        # The model is looked up by the name the request gave, which the catalog already resolved
+        # before sending it, and only then by the response's, which a provider may give in a dated
+        # form. Neither lookup asks the gateway, so recording a response never blocks or fails on it.
+        def handle_truncation(output, *model_names)
+          catalog = NitroIntelligence.model_catalog
+          model = model_names.compact.uniq.lazy.filter_map do |name|
+            catalog.lookup_by_name(name, discover: false)
+          end.first
 
           return unless model&.omit_output_fields
 

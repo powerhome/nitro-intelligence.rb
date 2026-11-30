@@ -237,6 +237,18 @@ RSpec.describe NitroIntelligence::ModelCatalog do
       expect(logger).to have_received(:debug).with(%r{Leaving out gateway model broken/model})
     end
 
+    it "looks only at what it has, without asking the gateway, when told not to discover" do
+      expect(catalog.lookup_by_name("nip/default-image", discover: false).aspect_ratios).to eq(["1:1"])
+      expect(catalog.lookup_by_name("nip/default-text", discover: false)).to be_nil
+      expect(gateway_models).not_to have_received(:fetch)
+
+      catalog.lookup_by_name("nip/default-text")
+      clock[0] = described_class::REFRESH_INTERVAL
+      expect(catalog.lookup_by_name("nip/default-text", discover: false)).to be_a(NitroIntelligence::TextModel)
+      expect(catalog.lookup_by_name("new/model", discover: false)).to be_nil
+      expect(gateway_models).to have_received(:fetch).once
+    end
+
     it "gives the default's alias even when the gateway does not serve it" do
       allow(gateway_models).to receive(:fetch).and_return([])
 
