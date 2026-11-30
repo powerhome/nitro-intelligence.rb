@@ -28,6 +28,13 @@ end
 VERSION = 'module NitroIntelligence\n  VERSION = "2.0.0".freeze\nend\n'
 
 
+def resolve(work, snapshot, bundler, metadata):
+    (work / "candidate.json").write_bytes(metadata)
+    return subprocess.run(["ruby", COMPAT_DIR / "resolve" / "resolve.rb", snapshot, "candidate.json"],
+                          cwd=work, capture_output=True, text=True,
+                          env={**os.environ, "BUNDLER_VERSION": bundler, "BUNDLE_IGNORE_CONFIG": "1"})
+
+
 class CompatibilityTest(unittest.TestCase):
     def test_invalid_loader_output_is_rejected(self):
         valid = {"name": "nitro_intelligence", "platform": "ruby", "version": "2.0.0",
@@ -45,6 +52,43 @@ class CompatibilityTest(unittest.TestCase):
                     encoded + b" " * candidate.MAX_BYTES]:
             with self.subTest(size=len(raw)), self.assertRaises(ValueError):
                 candidate.metadata(io.BytesIO(raw))
+
+    def test_candidate_must_satisfy_component_and_gemfile_ranges(self):
+        bundler = subprocess.check_output(["ruby", "-rbundler", "-e", "print Bundler::VERSION"], text=True)
+        metadata = json.dumps({"version": "2.0", "ruby": [">= 0"], "dependencies": {}}).encode()
+        for component, gemfile, expected_codes in [
+            (">= 1, <= 1.5", "= 1", (6, 7)),
+            ("= 1", "~> 1.0", (6, 7)),
+            (">= 1, < 3", ">= 1, < 3", (0,)),
+        ]:
+            with self.subTest(component=component, gemfile=gemfile), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                snapshot = work / "snapshot"
+                snapshot.mkdir()
+                (snapshot / "Gemfile.lock").write_text(f"""GIT
+  remote: https://example.invalid/component.git
+  revision: {'a' * 40}
+  specs:
+    example-component (1)
+      nitro_intelligence ({component})
+
+GEM
+  remote: https://rubygems.org/
+  specs:
+    nitro_intelligence (1)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  example-component!
+  nitro_intelligence ({gemfile})
+
+BUNDLED WITH
+   {bundler}
+""")
+                run = resolve(work, snapshot, bundler, metadata)
+                self.assertIn(run.returncode, expected_codes, run.stdout + run.stderr)
 
     def test_targeted_update_on_two_revisions(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -124,10 +168,7 @@ BUNDLED WITH
                     metadata = subprocess.check_output([sys.executable, CANDIDATE_DIR / "candidate.py"], stdin=stream)
                 self.assertEqual(set(json.loads(metadata)["dependencies"]), {"rspec-support"})
                 self.assertCountEqual(json.loads(metadata)["ruby"], [">= 3.3", "< 4"])
-                (work / "candidate.json").write_bytes(metadata)
-                run = subprocess.run(["ruby", COMPAT_DIR / "resolve" / "resolve.rb", snapshot, "candidate.json"],
-                                     cwd=work, capture_output=True, text=True,
-                                     env={**os.environ, "BUNDLER_VERSION": bundler, "BUNDLE_IGNORE_CONFIG": "1"})
+                run = resolve(work, snapshot, bundler, metadata)
                 self.assertEqual(run.returncode, expected, run.stdout + run.stderr)
                 if expected == 0:
                     lock = (work / "Gemfile.lock").read_text()

@@ -21,7 +21,9 @@ module SyntheticBundle
   def self.write_stubs(local, candidate, pinned)
     Dir.mkdir("stubs")
     local.each_with_index do |spec, index|
-      spec.dependencies.map! { |dep| dep.name == candidate.name ? pinned : dep }
+      spec.dependencies.map! do |dep|
+        dep.name == candidate.name && dep.requirement.exact? ? pinned : dep
+      end
       write_stub(index, spec.name == candidate.name ? candidate : spec)
     end
   end
@@ -47,7 +49,8 @@ module SyntheticBundle
     write_stubs(local, candidate, pinned)
     # Bundler keeps platform-excluded roots in DEPENDENCIES even when they have no locked spec.
     roots = lock.dependencies.slice(*lock.specs.map(&:name))
-    roots[name] = pinned
+    root = roots[name]
+    roots[name] = pinned if root.nil? || root.requirement.exact?
     write_gemfile(roots, local.map(&:name), registry)
   end
 end
