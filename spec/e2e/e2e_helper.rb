@@ -22,10 +22,13 @@ module E2eHelpers
   DECISION_MODEL = "typesafe/jev-1.14".freeze
   EMBEDDING_MODEL = "Qwen/Qwen3-Embedding-0.6B".freeze
   RERANK_MODEL = "Qwen/Qwen3-Reranker-0.6B".freeze
-  # Configured here but served by no deployment, for a request the gateway refuses without reaching
-  # a model.
+  # Listed in `models`, so the client accepts it, but served by no deployment, for a request the
+  # gateway refuses without reaching a model.
   UNKNOWN_MODEL = "nitro-intelligence.rb/e2e-no-such-model".freeze
 
+  # Every other model, and its settings, comes from the gateway's `/model/info`, as it does for an
+  # application that lists none: its type, the speech model's voices and formats, the image model's
+  # aspect ratios, resolutions and trace omissions, and the embedding model's instruction template.
   MODEL_CONFIG = {
     "default_text_model" => TEXT_MODEL,
     "default_audio_transcription_model" => AUDIO_TRANSCRIPTION_MODEL,
@@ -34,33 +37,7 @@ module E2eHelpers
     "default_decision_model" => DECISION_MODEL,
     "default_embedding_model" => EMBEDDING_MODEL,
     "default_rerank_model" => RERANK_MODEL,
-    "models" => [
-      { "name" => TEXT_MODEL, "type" => "text" },
-      { "name" => AUDIO_TRANSCRIPTION_MODEL, "type" => "audio_transcription" },
-      {
-        "name" => TEXT_TO_SPEECH_MODEL,
-        "type" => "text_to_speech",
-        "default_voice" => "Kore",
-        "default_response_format" => "wav",
-        "voices" => ["Kore"],
-        "response_formats" => ["wav"],
-      },
-      {
-        "name" => IMAGE_MODEL,
-        "type" => "image",
-        "aspect_ratios" => ["1:1"],
-        "resolutions" => ["512"],
-        "omit_output_fields" => ["provider_specific_fields.thought_signatures"],
-      },
-      { "name" => DECISION_MODEL, "type" => "decision" },
-      {
-        "name" => EMBEDDING_MODEL,
-        "type" => "embedding",
-        "query_instruction_template" => "Instruct: {instruction}\nQuery:",
-      },
-      { "name" => RERANK_MODEL, "type" => "rerank" },
-      { "name" => UNKNOWN_MODEL, "type" => "text" },
-    ],
+    "models" => [{ "name" => UNKNOWN_MODEL, "type" => "text" }],
   }.freeze
 
   OBSERVABILITY_PROJECT_SLUG = "ruby-sdk-e2e".freeze
