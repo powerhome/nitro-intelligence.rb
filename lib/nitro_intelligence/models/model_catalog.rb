@@ -6,7 +6,8 @@ module NitroIntelligence
   # the gateway serves to the configured key. A model `models` lists is used exactly as listed,
   # without asking the gateway. Any other name is looked up in the gateway's model list, fetched on
   # the first such lookup and again, at most every {REFRESH_INTERVAL} seconds, when a name is not in
-  # it.
+  # it. After a failed listing, any use of the list asks again once {RETRY_INTERVAL} seconds have
+  # passed.
   #
   # @api private
   class ModelCatalog
@@ -120,7 +121,7 @@ module NitroIntelligence
     end
 
     def discovery_due?(refresh)
-      @next_discovery_at.nil? || (refresh && now >= @next_discovery_at)
+      @next_discovery_at.nil? || ((refresh || @discovery_error) && now >= @next_discovery_at)
     end
 
     def discover
@@ -148,8 +149,9 @@ module NitroIntelligence
     end
 
     # A model the gateway does not publish enough about to use is left out, as if the gateway did
-    # not serve it: a text-to-speech model with no default voice, which cannot be built, or an image
-    # model with no aspect ratios or resolutions, which would refuse every request.
+    # not serve it: a text-to-speech model with no default voice, which cannot be built, an image
+    # model with no aspect ratios or resolutions, which would refuse every request, or a model whose
+    # settings are malformed. The other models stay usable.
     def build_discovered(model_metadata)
       model = ModelFactory.build(model_metadata)
       if model.is_a?(ImageModel) && (model.aspect_ratios.blank? || model.resolutions.blank?)
@@ -157,7 +159,7 @@ module NitroIntelligence
       end
 
       model
-    rescue ArgumentError => e
+    rescue => e
       NitroIntelligence.logger.debug("Leaving out gateway model #{model_metadata['name']}: #{e.message}")
       nil
     end

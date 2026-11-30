@@ -224,6 +224,19 @@ RSpec.describe NitroIntelligence::ModelCatalog do
       expect(logger).to have_received(:debug).with(/no aspect_ratios or resolutions/)
     end
 
+    it "leaves out a gateway model with malformed settings and keeps the others" do
+      allow(gateway_models).to receive(:fetch).and_return(
+        [
+          { "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" },
+          { "name" => "broken/model", "type" => "text", "omit_output_fields" => 7 },
+        ]
+      )
+
+      expect(catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B")).to be_a(NitroIntelligence::TextModel)
+      expect(catalog.lookup_by_name("broken/model")).to be_nil
+      expect(logger).to have_received(:debug).with(%r{Leaving out gateway model broken/model})
+    end
+
     it "gives the default's alias even when the gateway does not serve it" do
       allow(gateway_models).to receive(:fetch).and_return([])
 
@@ -287,6 +300,20 @@ RSpec.describe NitroIntelligence::ModelCatalog do
 
       clock[0] = described_class::RETRY_INTERVAL
       catalog.lookup_by_name("nip/default-text")
+      expect(gateway_models).to have_received(:fetch).twice
+    end
+
+    it "asks again when listing every model once the retry interval after a failure has passed" do
+      responses = [-> { raise NitroIntelligence::GatewayModels::Error, "503 listing models" },
+                   -> { [{ "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" }] }]
+      allow(gateway_models).to receive(:fetch) { responses.shift.call }
+
+      expect(catalog.models.map(&:name)).to eq(["nip/default-image"])
+      expect(catalog.models.map(&:name)).to eq(["nip/default-image"])
+      expect(gateway_models).to have_received(:fetch).once
+
+      clock[0] = described_class::RETRY_INTERVAL
+      expect(catalog.models.map(&:name)).to eq(["nip/default-image", "Qwen/Qwen3.6-35B-A3B"])
       expect(gateway_models).to have_received(:fetch).twice
     end
   end

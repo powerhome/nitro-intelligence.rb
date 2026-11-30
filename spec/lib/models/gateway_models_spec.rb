@@ -87,6 +87,22 @@ RSpec.describe NitroIntelligence::GatewayModels do
       expect { gateway_models.fetch }.to raise_error(described_class::Error, /401 listing models/)
     end
 
+    it "treats a setting published as null as not published" do
+      stub_model_info(
+        body: { data: [{ "model_name" => "Qwen/Qwen3.6-35B-A3B",
+                         "model_info" => { "mode" => "chat",
+                                           "nitro_intelligence" => { "omit_output_fields" => nil } } }] }.to_json
+      )
+
+      expect(gateway_models.fetch).to eq([{ "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" }])
+    end
+
+    it "raises when the gateway's answer has no data array" do
+      stub_model_info(body: "{}")
+
+      expect { gateway_models.fetch }.to raise_error(described_class::Error, /no data array/)
+    end
+
     it "raises when the gateway's answer is not JSON" do
       stub_model_info(body: "<html>")
 

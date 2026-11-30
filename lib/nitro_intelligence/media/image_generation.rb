@@ -41,7 +41,6 @@ module NitroIntelligence
     )
       @config = Config.new
       @generated_image = nil
-      @model = NitroIntelligence.model_catalog.lookup_by_name(@config.model)
       @reference_images = reference_images.map { |img| Image.new(img) }
       @trace_id = nil
       @observation_id = nil
