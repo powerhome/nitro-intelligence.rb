@@ -80,7 +80,7 @@ end
 
 ### Models
 
-The gateway decides which models a request may name and how the client uses them. The first time a request names a model, the client fetches the gateway's model list (`GET /model/info`) for `inference_api_key`, which holds every model the key can reach. It takes each model's type from its `mode` (chat, image generation, audio transcription, speech, embedding, rerank or decision) and its settings from `model_info.nitro_intelligence`: an image model's aspect ratios and resolutions, a text-to-speech model's voices and formats and their defaults, an embedding model's query and document prefixes, and the output fields left out of traces. Configure nothing about a model beyond choosing the defaults in `model_config`.
+The gateway decides which models a request may name and how the client uses them. The first time a request names a model, the client fetches the gateway's model list (`GET /model/info`) for `inference_api_key`, which holds every model the key can reach. It takes each model's type from its `mode` (chat, image generation, audio transcription, speech, embedding, rerank or decision) and its settings from `model_info.nitro_intelligence`: an image model's aspect ratios and resolutions, a text-to-speech model's voices and formats and their defaults, an embedding model's query instruction template and query and document prefixes, and the output fields left out of traces. Configure nothing about a model beyond choosing the defaults in `model_config`.
 
 The client keeps the list and fetches it again, at most every five minutes, when a request names a model that is not in it, so a model added to the gateway becomes usable without a restart. If the gateway cannot list its models, the client logs a warning and raises `ArgumentError` naming the model and the listing error, then asks again ten seconds later. A model whose settings the gateway does not publish, such as an image model with no aspect ratios or a text-to-speech model with no default voice, is unsupported until it does. Without an `inference_api_key` no model is available.
 
@@ -252,8 +252,12 @@ Many embeddings models are trained to embed a search query differently from the 
 embeddings = client.embed_documents(documents: pages.map(&:description), parameters: { dimensions: 512 })
 embeddings.vectors # => [[0.012, -0.034, ...], ...], one per page
 
-# A query to search them with
-client.embed_query(query: "How do I request time off?", parameters: { dimensions: 512 }).vector # => [0.021, 0.008, ...]
+# A query to search them with, and what the search is for
+client.embed_query(
+  query: "How do I request time off?",
+  instruction: "Given an employee question, retrieve the HR policy that answers it",
+  parameters: { dimensions: 512 }
+).vector # => [0.021, 0.008, ...]
 ```
 
 `embed_query` also takes a list of queries, such as an evaluation set, and returns a vector for each in `vectors`. `embed_documents` also takes a single document.
@@ -263,7 +267,9 @@ client.embed_query(query: "How do I request time off?", parameters: { dimensions
 * **`dimensions`** shortens the vectors, for a model that supports it, as Qwen3-Embedding does. Embed queries and documents with the same model and the same `dimensions`, or the vectors cannot be compared.
 * **`batch_size`** caps how many inputs go in one request, 128 by default. A longer list is sent in several requests and returned as one result, recorded as one observation, so an index rebuild of a few thousand entries is one call.
 
-The client puts the query and document prefixes the gateway publishes for a model before each query's text and each document's, in the form the model was trained on. Qwen3-Embedding takes an instruction before each query and nothing before a document; E5 takes `"query: "` and `"passage: "`; OpenAI's models take neither. Switching to another embeddings model only means changing `default_embedding_model`, but vectors from different models cannot be compared, so it also means embedding your stored documents again.
+Some models are trained to read an instruction before each query, describing the task the embedding is for. Qwen3-Embedding is one, and its [model card](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B) recommends an instruction written for each use case; leaving it out costs a few percent in retrieval. Pass it as `embed_query`'s `instruction`: one sentence saying what the query should find, such as "Given a customer question, retrieve the help article that answers it". The client puts it into the `query_instruction_template` the gateway publishes for the model, at `{instruction}`, before each query; documents take no instruction. A model with no template refuses an instruction with `ArgumentError`. Use the same instruction for queries that perform the same retrieval task.
+
+Without an instruction, the client puts the query and document prefixes the gateway publishes for a model before each query's text and each document's, in the form the model was trained on. E5 takes `"query: "` and `"passage: "`; OpenAI's models take neither. Switching to another embeddings model only means changing `default_embedding_model`, but vectors from different models cannot be compared, so it also means embedding your stored documents again.
 
 `embeddings.usage` holds `prompt_tokens` and `total_tokens` summed over every request, and `embeddings.responses` the gateway's responses, one per batch, each with its `last_response`. With observability enabled, each call is recorded in Cerebro as an embedding observation named `embed-query` or `embed-documents`, with the input as the model received it, prefix included, the input tokens as usage, the gateway's cost added up over every batch, and the number and size of the vectors as output. The vectors themselves are never recorded. If the gateway did not price every batch, the cost is left unset rather than undercounted. If a batch fails after others succeeded, the failed call still records what those cost before the error is raised.
 
