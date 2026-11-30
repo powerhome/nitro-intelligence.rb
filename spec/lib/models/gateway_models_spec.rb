@@ -51,11 +51,12 @@ RSpec.describe NitroIntelligence::GatewayModels do
   end
 
   describe "#fetch" do
-    it "lists each model group once, typed by its mode, with its client settings" do
+    it "lists each deployment, typed by its mode, with its client settings" do
       stub_model_info
 
       expect(gateway_models.fetch).to eq(
         [
+          { "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" },
           { "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" },
           image_settings.merge("name" => "google/gemini-3.1-flash-image", "type" => "image"),
           { "name" => "typesafe/jev-1.14", "type" => "decision" },
@@ -72,13 +73,14 @@ RSpec.describe NitroIntelligence::GatewayModels do
       expect(models.map(&:class)).to eq(
         [
           NitroIntelligence::TextModel,
+          NitroIntelligence::TextModel,
           NitroIntelligence::ImageModel,
           NitroIntelligence::DecisionModel,
           NitroIntelligence::DecisionModel,
         ]
       )
-      expect(models[1].aspect_ratios).to eq(["1:1", "16:9"])
-      expect(models[1].omit_output_fields).to eq([%i[provider_specific_fields thought_signatures]])
+      expect(models[2].aspect_ratios).to eq(["1:1", "16:9"])
+      expect(models[2].omit_output_fields).to eq([%i[provider_specific_fields thought_signatures]])
     end
 
     it "raises when the gateway refuses" do
@@ -112,7 +114,7 @@ RSpec.describe NitroIntelligence::GatewayModels do
       expect(NitroIntelligence.logger).to have_received(:debug).with(%r{broken/settings: malformed model_info})
     end
 
-    it "lets the first usable deployment of a group stand for it when an earlier one is malformed" do
+    it "leaves out a malformed deployment and keeps a valid one of the same group" do
       allow(NitroIntelligence).to receive(:logger).and_return(instance_double(Logger, debug: nil))
       stub_model_info(
         body: { data: [

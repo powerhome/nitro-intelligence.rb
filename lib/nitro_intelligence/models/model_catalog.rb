@@ -130,7 +130,9 @@ module NitroIntelligence
     end
 
     def discover
-      models = @gateway_models.fetch.filter_map { |model_metadata| build_discovered(model_metadata) }
+      # A group's deployments share their settings, so the first that builds stands for the group,
+      # and one published incompletely does not hide another that is usable.
+      models = @gateway_models.fetch.filter_map { |model_metadata| build_discovered(model_metadata) }.uniq(&:name)
       @mutex.synchronize do
         @discovered_models = models
         @listed = true
