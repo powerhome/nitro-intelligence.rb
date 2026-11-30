@@ -217,6 +217,21 @@ RSpec.describe NitroIntelligence::ModelCatalog do
       expect(logger).to have_received(:debug).with(/no aspect_ratios or resolutions/)
     end
 
+    it "keeps the first deployment of a group it can build, past one published incompletely" do
+      allow(gateway_models).to receive(:fetch).and_return(
+        [
+          { "name" => "google/gemini-nano-banana-2.1", "type" => "image", "aspect_ratios" => ["1:1"] },
+          { "name" => "google/gemini-nano-banana-2.1", "type" => "image", "aspect_ratios" => ["1:1"],
+            "resolutions" => ["1K"] },
+          { "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" },
+          { "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" },
+        ]
+      )
+
+      expect(catalog.lookup_by_name("google/gemini-nano-banana-2.1").resolutions).to eq(["1K"])
+      expect(catalog.models.map(&:name).count("Qwen/Qwen3.6-35B-A3B")).to eq(1)
+    end
+
     it "leaves out a gateway model with malformed settings and keeps the others" do
       allow(gateway_models).to receive(:fetch).and_return(
         [

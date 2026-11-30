@@ -39,7 +39,8 @@ module NitroIntelligence
       @api_key = api_key
     end
 
-    # @return [Array<Hash>] one entry per model group, as {ModelFactory.build} takes it
+    # @return [Array<Hash>] one entry per readable deployment, in the gateway's order, as
+    #   {ModelFactory.build} takes it
     # @raise [Error] when the gateway answers with anything but its model list
     def fetch
       response = Net::HTTP.start(@uri.host, @uri.port, use_ssl: @uri.scheme == "https",
@@ -59,15 +60,15 @@ module NitroIntelligence
 
   private
 
-    # The gateway lists every deployment of a group, in the order it tries them. Their settings
-    # are the same, so the first usable one stands for the group. A setting published as null is
-    # treated as not published, so the model takes its default. A deployment whose entry,
-    # `model_info` or settings are not objects is left out, and the other models stay usable.
+    # The gateway lists every deployment of a group, in the order it tries them; the catalog keeps
+    # the first it can build. A setting published as null is treated as not published, so the model
+    # takes its default. A deployment whose entry, `model_info` or settings are not objects is left
+    # out, and the other models stay usable.
     def parse(payload)
       data = payload["data"] if payload.is_a?(Hash)
       raise Error, "Unreadable model list: no data array" unless data.is_a?(Array)
 
-      data.grep(Hash).filter_map { |deployment| parse_deployment(deployment) }.uniq { |model| model["name"] }
+      data.grep(Hash).filter_map { |deployment| parse_deployment(deployment) }
     end
 
     def parse_deployment(deployment)
