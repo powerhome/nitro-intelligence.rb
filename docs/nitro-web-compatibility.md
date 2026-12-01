@@ -21,3 +21,5 @@ An old status describes the snapshot at the time it ran. After a nitro-web depen
 When you open, reopen, or push to a PR targeting `main`, the check reads the gemspec at that commit. It uses nitro-web's Ruby and Bundler versions and a copy of its current lockfile to try updating `nitro_intelligence` to the proposed version.
 
 The check assumes nitro-web will bump exact `nitro_intelligence` pins in its Gemfile and component gemspecs. The proposed version must still satisfy their version ranges. From there, the update passes if Bundler can make it by changing only the lockfile. Other gems can change versions within their allowed ranges. If nitro-web would need to upgrade Ruby or edit another dependency requirement, the check reports a conflict. The result appears on the tested commit.
+
+This disposable draft exercises the compatibility check on GitHub.
