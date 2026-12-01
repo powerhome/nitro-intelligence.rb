@@ -4,9 +4,11 @@
 
 ## What contributors see
 
+All outside contributors need a maintainer to approve each request workflow run on a fork PR, including runs triggered by later pushes. Before approving, review the dependency changes in that revision. Approval allows the verifier to check those requirements against nitro-web's private lockfile and publish the result on the PR. Anyone reading the pass/fail result can use it to infer information about nitro-web's dependency names or version constraints.
+
 | Status | What to do |
 | --- | --- |
-| Pending | Follow the status link to the verifier run. A first-time fork contributor may need a maintainer to approve the initial Actions run. |
+| Pending | Follow the status link to the verifier run. |
 | Success | This revision resolved. A push to the PR starts another check. |
 | Failure, dependency conflict | Review the gemspec and Ruby requirements. Adjust them or coordinate a prerequisite nitro-web update with its maintainers. |
 | Failure, unsupported metadata | Check that RubyGems can load the gemspec offline with the verifier's Ruby version and that it produces valid version and runtime dependency requirements for the `nitro_intelligence` Ruby-platform gem. |
