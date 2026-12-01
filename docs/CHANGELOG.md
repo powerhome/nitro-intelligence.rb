@@ -5,6 +5,46 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.2](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.3.1...v4.3.2) (2026-11-23)
+
+
+### Fixed
+
+* **embeddings:** stop Cerebro double-counting embedding usage ([#222](https://github.com/powerhome/nitro-intelligence.rb/issues/222)) ([93e076c](https://github.com/powerhome/nitro-intelligence.rb/commit/93e076c681d54e3d1baa789f4d74ada24637a3d1))
+
+## [4.3.1](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.3.0...v4.3.1) (2026-11-11)
+
+
+### Fixed
+
+* record the cached-input and cache-write tokens a chat generation reports in Cerebro ([#211](https://github.com/powerhome/nitro-intelligence.rb/issues/211)) ([460a10f](https://github.com/powerhome/nitro-intelligence.rb/commit/460a10f2fb3b2a04ad28369eeec71ebadc3318a4))
+* record the reasoning tokens a chat generation spent ([#211](https://github.com/powerhome/nitro-intelligence.rb/issues/211)) ([460a10f](https://github.com/powerhome/nitro-intelligence.rb/commit/460a10f2fb3b2a04ad28369eeec71ebadc3318a4))
+* show a chat generation's reasoning in Cerebro's formatted view ([#212](https://github.com/powerhome/nitro-intelligence.rb/issues/212)) ([d7ffc8d](https://github.com/powerhome/nitro-intelligence.rb/commit/d7ffc8dc42d666af09d4f2ccade997b0345959d1))
+
+## [4.3.0](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.2.0...v4.3.0) (2026-11-11)
+
+
+### Added
+
+* embed queries and documents with tracing and cost ([#199](https://github.com/powerhome/nitro-intelligence.rb/issues/199)) ([8136c50](https://github.com/powerhome/nitro-intelligence.rb/commit/8136c5076c0f39698bb2d93dd535aad6efbd343e))
+* Expose Cerebro prompts ([#201](https://github.com/powerhome/nitro-intelligence.rb/issues/201)) ([b56cea8](https://github.com/powerhome/nitro-intelligence.rb/commit/b56cea839c7b32aeb6c490ff0c3316f5e7117b21))
+* rerank documents against a query with tracing and cost ([#202](https://github.com/powerhome/nitro-intelligence.rb/issues/202)) ([4f59f4d](https://github.com/powerhome/nitro-intelligence.rb/commit/4f59f4d3458694e3ff45338a2decb973c6015e60))
+
+## [4.2.0](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.1.1...v4.2.0) (2026-11-10)
+
+
+### Added
+
+* let applications trace their own steps alongside the gem's requests ([#198](https://github.com/powerhome/nitro-intelligence.rb/issues/198)) ([dd45726](https://github.com/powerhome/nitro-intelligence.rb/commit/dd457262545752064030755591cd40b265b1cae3))
+* let Reporter#score take observation_id, comment and metadata to ([dd45726](https://github.com/powerhome/nitro-intelligence.rb/commit/dd457262545752064030755591cd40b265b1cae3))
+* **observability:** add project client flush ([#206](https://github.com/powerhome/nitro-intelligence.rb/issues/206)) ([0303034](https://github.com/powerhome/nitro-intelligence.rb/commit/0303034e5586e3fdfa0704be1899b93cbf8b90ce))
+
+
+### Fixed
+
+* **observability:** share one project client registry and one client per ([0303034](https://github.com/powerhome/nitro-intelligence.rb/commit/0303034e5586e3fdfa0704be1899b93cbf8b90ce))
+* use the final image when Gemini also returns thought images ([#205](https://github.com/powerhome/nitro-intelligence.rb/issues/205)) ([1ce6b50](https://github.com/powerhome/nitro-intelligence.rb/commit/1ce6b501e7d374de6b39a1d7cabe3314de69c01c))
+
 ## [4.1.1](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.1.0...v4.1.1) (2026-11-05)
 
 

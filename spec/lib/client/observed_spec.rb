@@ -7,6 +7,17 @@ RSpec.describe NitroIntelligence::Client::Observed do
 
   let(:observed_client) { described_class.new(client: fake_openai_client, observer: fake_observer) }
 
+  describe "#prompt" do
+    it "fetches the prompt from the observer's project" do
+      prompt = instance_double(NitroIntelligence::Observability::Prompt)
+      project = instance_double(NitroIntelligence::Observability::Project)
+      allow(fake_observer).to receive(:project_client).and_return(double("ProjectClient", project:))
+      allow(project).to receive(:prompt).with("Page Finder Search", label: "staging", version: nil).and_return(prompt)
+
+      expect(observed_client.prompt("Page Finder Search", label: "staging")).to be(prompt)
+    end
+  end
+
   describe "delegation to observed handlers" do
     it "delegates #chat to the Observed::ChatHandler" do
       mock_handler = instance_double(NitroIntelligence::Client::Handlers::Observed::ChatHandler)
@@ -56,6 +67,28 @@ RSpec.describe NitroIntelligence::Client::Observed do
 
       expect(mock_handler).to receive(:create).with(state: "content", questions: { q: { type: "noul" } }, parameters: {})
       observed_client.decide(state: "content", questions: { q: { type: "noul" } })
+    end
+
+    it "delegates #embed_query and #embed_documents to the Observed::EmbeddingHandler" do
+      mock_handler = instance_double(NitroIntelligence::Client::Handlers::Observed::EmbeddingHandler)
+      allow(NitroIntelligence::Client::Handlers::Observed::EmbeddingHandler)
+        .to receive(:new).with(base_handler: instance_of(NitroIntelligence::Client::Handlers::EmbeddingHandler), observer: fake_observer)
+        .and_return(mock_handler)
+
+      expect(mock_handler).to receive(:create).with(input: "q", input_type: :query, parameters: {})
+      expect(mock_handler).to receive(:create).with(input: ["a"], input_type: :document, parameters: {})
+      observed_client.embed_query(query: "q")
+      observed_client.embed_documents(documents: ["a"])
+    end
+
+    it "delegates #rerank to the Observed::RerankHandler" do
+      mock_handler = instance_double(NitroIntelligence::Client::Handlers::Observed::RerankHandler)
+      allow(NitroIntelligence::Client::Handlers::Observed::RerankHandler)
+        .to receive(:new).with(base_handler: instance_of(NitroIntelligence::Client::Handlers::RerankHandler), observer: fake_observer)
+        .and_return(mock_handler)
+
+      expect(mock_handler).to receive(:create).with(query: "q", documents: ["a"], parameters: {})
+      observed_client.rerank(query: "q", documents: ["a"])
     end
   end
 end

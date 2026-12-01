@@ -45,6 +45,40 @@ RSpec.describe NitroIntelligence::Client::Base do
       expect(mock_handler).to receive(:create).with(state: "content", questions: { q: { type: "noul" } }, parameters: {})
       base_client.decide(state: "content", questions: { q: { type: "noul" } })
     end
+
+    it "delegates #embed_query and #embed_documents to the EmbeddingHandler" do
+      mock_handler = instance_double(NitroIntelligence::Client::Handlers::EmbeddingHandler)
+      allow(NitroIntelligence::Client::Handlers::EmbeddingHandler).to receive(:new).with(client: fake_openai_client).and_return(mock_handler)
+
+      expect(mock_handler).to receive(:create).with(input: "q", input_type: :query, parameters: { dimensions: 256 })
+      expect(mock_handler).to receive(:create).with(input: %w[a b], input_type: :document, parameters: { dimensions: 256 })
+      base_client.embed_query(query: "q", parameters: { dimensions: 256 })
+      base_client.embed_documents(documents: %w[a b], parameters: { dimensions: 256 })
+    end
+
+    it "passes #embed_query's instruction to the EmbeddingHandler with the other parameters" do
+      mock_handler = instance_double(NitroIntelligence::Client::Handlers::EmbeddingHandler)
+      allow(NitroIntelligence::Client::Handlers::EmbeddingHandler).to receive(:new).with(client: fake_openai_client).and_return(mock_handler)
+
+      expect(mock_handler).to receive(:create)
+        .with(input: "q", input_type: :query, parameters: { dimensions: 256, instruction: "Find the policy" })
+      base_client.embed_query(query: "q", instruction: "Find the policy", parameters: { dimensions: 256 })
+    end
+
+    it "delegates #rerank to the RerankHandler" do
+      mock_handler = instance_double(NitroIntelligence::Client::Handlers::RerankHandler)
+      allow(NitroIntelligence::Client::Handlers::RerankHandler).to receive(:new).with(client: fake_openai_client).and_return(mock_handler)
+
+      expect(mock_handler).to receive(:create).with(query: "q", documents: ["a"], parameters: { top_n: 1 })
+      base_client.rerank(query: "q", documents: ["a"], parameters: { top_n: 1 })
+    end
+  end
+
+  describe "#prompt" do
+    it "raises, since the client has no Cerebro project to fetch from" do
+      expect { base_client.prompt("Page Finder Search") }
+        .to raise_error(NitroIntelligence::Observability::Project::NotFoundError, /no Cerebro project/)
+    end
   end
 
   describe "method_missing delegation" do

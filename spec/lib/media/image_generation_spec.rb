@@ -33,7 +33,7 @@ RSpec.describe NitroIntelligence::ImageGeneration do
 
   let(:mock_catalog) do
     NitroIntelligence::ModelCatalog.new({}).tap do |catalog|
-      allow(catalog).to receive(:default_image_model).and_return(mock_model)
+      allow(catalog).to receive(:default_image_model_name).and_return(mock_model.name)
     end
   end
 
@@ -68,6 +68,24 @@ RSpec.describe NitroIntelligence::ImageGeneration do
 
       expect { described_class.new(message: "A cool cat") { |config| config.model = "gpt-4" } }
         .to raise_error(ArgumentError, "Model 'gpt-4' is not an image model")
+    end
+
+    it "uses the model a block names without looking up the default" do
+      gateway_models = instance_double(NitroIntelligence::GatewayModels)
+      allow(gateway_models).to receive(:fetch)
+      catalog = NitroIntelligence::ModelCatalog.new(
+        {
+          default_image_model: "gateway/only-image",
+          models: [{ name: "local/image", type: "image", aspect_ratios: ["1:1"], resolutions: ["1K"] }],
+        },
+        gateway_models
+      )
+      allow(NitroIntelligence).to receive(:model_catalog).and_return(catalog)
+
+      generator = described_class.new(message: "A cool cat") { |config| config.model = "local/image" }
+
+      expect(generator.config.model).to eq("local/image")
+      expect(gateway_models).not_to have_received(:fetch)
     end
 
     context "with only a text message" do
@@ -194,6 +212,34 @@ RSpec.describe NitroIntelligence::ImageGeneration do
       empty_completion = double("ChatCompletion", choices: [])
 
       expect(generator.parse_file(empty_completion)).to be_nil
+      expect(generator.generated_image).to be_nil
+    end
+
+    it "builds the last image when the model also returns interim thought images" do
+      draft_result = "data:image/png;base64,draft_b64_string"
+      completion_with_draft = double("ChatCompletion", choices: [
+                                       double("Choice", message: double("Message", to_h: {
+                                                                          images: [
+                                                                            { image_url: { url: draft_result } },
+                                                                            { image_url: { url: base64_result } },
+                                                                          ],
+                                                                        })),
+                                     ])
+      allow(NitroIntelligence::Image).to receive(:from_base64).with(draft_result)
+
+      result = generator.parse_file(completion_with_draft)
+
+      expect(result).to eq(mock_generated_image)
+      expect(generator.generated_image).to eq(mock_generated_image)
+      expect(NitroIntelligence::Image).not_to have_received(:from_base64).with(draft_result)
+    end
+
+    it "returns nil when the message has no images" do
+      completion_without_images = double("ChatCompletion", choices: [
+                                           double("Choice", message: double("Message", to_h: { content: "No image" })),
+                                         ])
+
+      expect(generator.parse_file(completion_without_images)).to be_nil
       expect(generator.generated_image).to be_nil
     end
   end

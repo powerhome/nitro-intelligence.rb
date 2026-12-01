@@ -2,7 +2,7 @@ require "spec_helper"
 require "nitro_intelligence/client/observers/langfuse_observer"
 
 RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
-  let(:fake_observability_client) { double("ObservabilityClient") }
+  let(:fake_observability_client) { double("ObservabilityClient", observing?: false) }
   let(:mask_content) { false }
   let(:fake_project) do
     double("Project", mask_content?: mask_content).tap do |project|
@@ -64,7 +64,7 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
         metadata: {}
       ).and_yield(fake_generation)
 
-      expect(fake_generation).to receive(:update_trace).with(name: "test-trace", release: "rev-v1.0")
+      expect(fake_generation).to receive(:update_trace).with(name: "test-trace")
 
       result = observer.observe("chat-completion", **default_args) do |generation|
         expect(generation).to eq(fake_generation)
@@ -91,7 +91,7 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
         metadata: { custom_key: "value", another_key: "another_value" }
       ).and_yield(fake_generation)
 
-      expect(fake_generation).to receive(:update_trace).with(name: "test-trace", release: "rev-v1.0")
+      expect(fake_generation).to receive(:update_trace).with(name: "test-trace")
 
       result = observer.observe(
         "chat-completion",
@@ -156,7 +156,7 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
 
       before do
         allow(NitroIntelligence).to receive(:model_catalog).and_return(fake_model_catalog)
-        allow(fake_model_catalog).to receive(:lookup_by_name).with("gpt-4").and_return(fake_model_config)
+        allow(fake_model_catalog).to receive(:lookup_by_name).with("gpt-4", discover: false).and_return(fake_model_config)
       end
 
       it "records the cost the gateway reported" do
@@ -188,7 +188,6 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
         expect(fake_generation).to receive(:usage_details=).with({ total_tokens: 42 })
         expect(fake_generation).to receive(:input=).with("input text")
         expect(fake_generation).to receive(:output=).with("output text")
-        expect(fake_generation).to receive(:update_trace).with(input: "input text", output: "output text")
 
         observer.observe("chat-completion", **default_args) do
           ["result", trace_attrs]
@@ -212,12 +211,54 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
           }
 
           expect(fake_generation).to receive(:output=).with(expected_truncated_output)
-          expect(fake_generation).to receive(:update_trace).with(input: "input text", output: expected_truncated_output)
 
           observer.observe("chat-completion", **default_args) do
             ["result", { model: "gpt-4", input: "input text", output: original_output }]
           end
         end
+
+        it "finds the model by the requested name when the response gives a dated one" do
+          allow(fake_model_catalog).to receive(:lookup_by_name).with("gpt-4-2024-07-18", discover: false)
+
+          expect(fake_generation).to receive(:output=).with({ data: { image_base64: "[Truncated...]" } })
+
+          observer.observe("chat-completion", **default_args) do
+            ["result", { model: "gpt-4-2024-07-18", output: { data: { image_base64: "very_long_string" } } }]
+          end
+        end
+      end
+
+      it "omits the fields of both the requested model and the response's model" do
+        dated = double("ModelConfig", omit_output_fields: [%i[provider_specific_fields detail]])
+        allow(fake_model_catalog).to receive(:lookup_by_name).with("gpt-4-2024-07-18", discover: false).and_return(dated)
+
+        expect(fake_generation).to receive(:output=).with({ provider_specific_fields: { detail: "[Truncated...]" } })
+
+        observer.observe("chat-completion", **default_args) do
+          ["result", { model: "gpt-4-2024-07-18", output: { provider_specific_fields: { detail: "secret" } } }]
+        end
+      end
+
+      it "skips an omitted path that a plain-text output cannot contain" do
+        allow(fake_model_config).to receive(:omit_output_fields).and_return([%i[provider_specific_fields detail], [:text]])
+
+        expect(fake_generation).to receive(:output=).with("the transcript")
+
+        result = observer.observe("transcription", **default_args) { ["result", { output: "the transcript" }] }
+        expect(result).to eq("result")
+      end
+
+      it "never asks the gateway for a model while recording a response" do
+        gateway_models = instance_double(NitroIntelligence::GatewayModels)
+        allow(gateway_models).to receive(:fetch)
+        catalog = NitroIntelligence::ModelCatalog.new({ models: [{ name: "gpt-4", type: "text" }] }, gateway_models)
+        allow(NitroIntelligence).to receive(:model_catalog).and_return(catalog)
+
+        observer.observe("chat-completion", **default_args, parameters: { model: "gpt-4o-mini", metadata: {} }) do
+          ["result", { model: "gpt-4o-mini-2024-07-18", output: "output text" }]
+        end
+
+        expect(gateway_models).not_to have_received(:fetch)
       end
     end
 
@@ -282,9 +323,9 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
     end
 
     describe "recording the input before the request runs" do
-      it "records input on the observation and the trace up front" do
+      it "records input on the observation up front, which the trace takes from its root observation" do
         expect(fake_generation).to receive(:input=).with([{ role: "user", content: "hi" }])
-        expect(fake_generation).to receive(:update_trace).with(input: [{ role: "user", content: "hi" }])
+        expect(fake_generation).not_to receive(:update_trace).with(hash_including(:input))
 
         observer.observe("chat-completion", **default_args, input: [{ role: "user", content: "hi" }]) do
           ["result", nil]
@@ -380,7 +421,6 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
 
       it "records the input up front as masked" do
         expect(fake_generation).to receive(:input=).with("[masked]")
-        expect(fake_generation).to receive(:update_trace).with(input: "[masked]")
 
         observer.observe("chat-completion", **default_args, input: [{ role: "user", content: "hi" }]) do
           ["result", nil]
@@ -391,7 +431,6 @@ RSpec.describe NitroIntelligence::Client::Observers::LangfuseObserver do
         output = { content: "hello", reasoning_content: "thinking", provider_specific_fields: { reasoning: "thinking" } }
 
         expect(fake_generation).to receive(:output=).with("[masked]")
-        expect(fake_generation).to receive(:update_trace).with(input: nil, output: "[masked]")
 
         observer.observe("chat-completion", **default_args) do
           ["result", { model: "gpt-4", output: }]

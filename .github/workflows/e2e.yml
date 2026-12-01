@@ -1,0 +1,145 @@
+# Runs the client against the real inference gateway and Cerebro, with nothing stubbed (`rake e2e`,
+# specs in spec/e2e). The unit suite stubs every request, so it cannot see a change on either
+# service's side breaking the contract this gem relies on; this can. The weekday run catches such a
+# change when no PR is open here.
+#
+# The calls are billable, against the gateway key in the NIP_E2E_INFERENCE_API_KEY secret, which
+# is a key of its own with a budget, so the suite's spend is capped and attributable. Traces go to
+# the "Ruby SDK End-to-End Tests" Cerebro project. powerhome/software provisions the project and
+# writes all of these secrets and the project ID variable; none is set by hand.
+
+name: e2e
+
+# Pull requests and pushes run it only when they change what the suite exercises: the client, its
+# dependencies, the suite or this workflow. Renovate's gem updates still run it, since a dependency
+# bump is a change it should catch.
+on:
+  pull_request:
+    paths:
+      - "lib/**"
+      - "spec/e2e/**"
+      - "spec/spec_helper.rb"
+      - "Gemfile"
+      - "Gemfile.lock"
+      - "*.gemspec"
+      - "Rakefile"
+      - ".github/workflows/e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      - "lib/**"
+      - "spec/e2e/**"
+      - "spec/spec_helper.rb"
+      - "Gemfile"
+      - "Gemfile.lock"
+      - "*.gemspec"
+      - "Rakefile"
+      - ".github/workflows/e2e.yml"
+  # 06:17 UTC on weekdays, before the working day in the US, so a failure is reported by the time
+  # anyone starts on it. Off the hour, since GitHub delays and can drop scheduled runs at the top of
+  # the hour, when most are queued.
+  schedule:
+    - cron: "17 6 * * 1-5"
+  workflow_dispatch:
+
+# A newer push supersedes an older one on the same ref, but a push to main must not cancel the
+# scheduled or manual run on main, which would then report nothing at all.
+concurrency:
+  group: e2e-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gateway:
+    name: Inference gateway
+    # Actions withholds the secrets from PRs opened from forks and by Dependabot, so the suite could
+    # only fail there for want of credentials, saying nothing about the change. Those PRs skip it.
+    # The release manager's PR only bumps the version and changelog, and is refreshed on every push
+    # to main, which has already run the suite; it skips it too.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'nip-release-manager[bot]')
+    # The gateway is served only to Power's network, which GitHub-hosted runners are outside, so
+    # this runs on the repository's own PAC runner (powerhome/pac,
+    # addons/releases/other-runners/tier/beta/nitro-intelligence-rb-runner.yaml). The repository is
+    # public and a fork PR runs its own copy of this file, so the condition above does not protect
+    # that runner: requiring approval before any outside contributor's fork PR runs workflows does.
+    runs-on: [self-hosted, pac-v2]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # GitHub's images ship these; the PAC runner's does not. Gems with native extensions
+      # (bigdecimal, psych) need a compiler and libyaml to install, and mini_magick, which reads
+      # generated images, shells out to ImageMagick.
+      - name: Install build tools and ImageMagick
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential libyaml-dev imagemagick
+
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      # Tells a runner that cannot reach the gateway apart from a failing spec. The gateway is served
+      # only to Power's network; from anywhere else its ingress answers every path, the health check
+      # included, with a plain-text 404.
+      - name: Check the gateway is reachable
+        run: |
+          if ! curl --fail --silent --show-error --max-time 15 https://inference.powerhome.ai/health/liveliness; then
+            echo "::error::The inference gateway is not reachable from this runner. It is served only to Power's network."
+            exit 1
+          fi
+
+      - name: Run the end-to-end specs
+        env:
+          NIP_E2E_INFERENCE_API_KEY: ${{ secrets.NIP_E2E_INFERENCE_API_KEY }}
+          NIP_E2E_OBSERVABILITY_PROJECT_ID: ${{ vars.NIP_E2E_OBSERVABILITY_PROJECT_ID }}
+          NIP_E2E_OBSERVABILITY_PUBLIC_KEY: ${{ secrets.NIP_E2E_OBSERVABILITY_PUBLIC_KEY }}
+          NIP_E2E_OBSERVABILITY_SECRET_KEY: ${{ secrets.NIP_E2E_OBSERVABILITY_SECRET_KEY }}
+        run: bundle exec rake e2e
+
+  # A failure on main, from the weekday run, a push or a manual run, has no PR to show it on, and
+  # GitHub notifies only whoever last edited the schedule. It is reported in an issue for the
+  # repository's owners instead, one at a time: a further failure comments on the open one. A manual
+  # run of another branch reports nothing, since its failure says nothing of main.
+  report:
+    name: Report a failure on main
+    needs: gateway
+    if: failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Reports run one at a time, so two failing runs, such as the weekday run and a push, cannot both
+    # find no open issue and each open one. GitHub keeps one report waiting and cancels any older one
+    # waiting behind it, which loses only a comment on the issue the running report opens or updates.
+    concurrency:
+      group: e2e-failure-report
+      cancel-in-progress: false
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The end-to-end suite is failing on main
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq "map(select(.title == env.TITLE)) | first | .number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "It failed again, on a $EVENT run: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "The end-to-end suite against the real inference gateway and Cerebro failed on main, on a $EVENT run: $RUN_URL
+
+          A failure here, with no change to this repository, usually means the gateway or Cerebro changed in a way that breaks this client. Close this issue once it passes again.
+
+          cc @powerhome/metal-men"
+          fi

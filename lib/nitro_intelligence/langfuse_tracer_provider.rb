@@ -1,3 +1,5 @@
+require "nitro_intelligence/observability/batch_span_processor"
+
 module NitroIntelligence
   # This is an adaptation of https://github.com/simplepractice/langfuse-rb/blob/main/lib/langfuse/otel_setup.rb
   # that lets users create multiple Langfuse clients in the same process.
@@ -18,6 +20,12 @@ module NitroIntelligence
       @tracer_provider.tracer("langfuse-rb", Langfuse::VERSION)
     end
 
+    # @api private
+    def force_flush(timeout: 30)
+      # Calling our only processor directly avoids the provider's unbounded flush mutex.
+      @batch_processor.force_flush(timeout:)
+    end
+
     def shutdown(timeout: 30)
       @tracer_provider.shutdown(timeout:)
     end
@@ -33,8 +41,10 @@ module NitroIntelligence
         compression: "gzip"
       )
 
+      @batch_processor = Observability::BatchSpanProcessor.new(config:, exporter:)
+
       tracer_provider = OpenTelemetry::SDK::Trace::TracerProvider.new(id_generator: @id_generator)
-      tracer_provider.add_span_processor(Langfuse::SpanProcessor.new(config:, exporter:, metrics_reporter: nil))
+      tracer_provider.add_span_processor(@batch_processor)
 
       OpenTelemetry.propagation = OpenTelemetry::Trace::Propagation::TraceContext::TextMapPropagator.new
 

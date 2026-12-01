@@ -6,7 +6,8 @@
 #
 # It runs as the release GitHub App, not GITHUB_TOKEN: a PR or tag GITHUB_TOKEN creates starts no
 # workflows, so the release PR would never get its required checks and the tag would never publish
-# the gem. The App also signs the release commit, which main's ruleset requires.
+# the gem. The App also signs the release commit, which main's ruleset requires. Its key is in the
+# release environment, which only main can deploy to, so no run from a branch or tag can read it.
 
 name: Release
 
@@ -27,15 +28,20 @@ jobs:
     # branch would run that branch's version of them with the App's write token.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - name: Mint release App token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          # GitHub won't let an App without `workflows` tag a commit whose workflow files differ
+          # from main's, which the release commit's do once main has moved past it with a workflow
+          # change.
+          permission-workflows: write
 
       - name: Release, and propose the next release
         id: release-please
