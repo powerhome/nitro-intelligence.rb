@@ -125,9 +125,10 @@ module NitroIntelligence
     def refusal(response, code)
       return nil unless response.code.to_i == CONFLICT_CODE
 
-      details = JSON.parse(response.body.to_s)["details"]
+      body = JSON.parse(response.body.to_s)
+      details = body["details"] if body.is_a?(Hash)
       details.is_a?(Hash) && details["code"] == code ? details : nil
-    rescue JSON::ParserError, TypeError
+    rescue JSON::ParserError
       nil
     end
 

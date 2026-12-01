@@ -82,6 +82,17 @@ RSpec.describe NitroIntelligence::Assistants, "escalations" do
       end
     end
 
+    context "when the run is refused with a conflict whose body is not an object" do
+      before { stub_json(:post, run_url, nil, status: 409) }
+
+      it "raises a plain RunError" do
+        expect { assistants.run(thread_id:, assistant_id:, messages:) }
+          .to raise_error(described_class::RunError) { |error|
+            expect(error).not_to be_a(described_class::ThreadEscalatedError)
+          }
+      end
+    end
+
     context "when the run escalates" do
       before do
         stub_json(:post, run_url, { "messages" => messages, "escalation" => summary.merge("outcome" => "escalated") })
@@ -189,6 +200,16 @@ RSpec.describe NitroIntelligence::Assistants, "escalations" do
       expect do
         assistants.hand_back_escalation(thread_id:, escalation_id: "esc-1", reviewer_id: "jane")
       end.to raise_error(described_class::EscalationNotOpenError) { |error| expect(error.escalation).to be_nil }
+    end
+
+    it "raises EscalationResolutionError when a conflict's body is not an object" do
+      stub_json(:post, escalation_url, nil, status: 409)
+
+      expect do
+        assistants.close_escalation(thread_id:, escalation_id: "esc-1", reviewer_id: "jane")
+      end.to raise_error(described_class::EscalationResolutionError, "null") { |error|
+        expect(error).not_to be_a(described_class::EscalationNotOpenError)
+      }
     end
 
     it "raises EscalationResolutionError with the body when Assistants refuses it" do
