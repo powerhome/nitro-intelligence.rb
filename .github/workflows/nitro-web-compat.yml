@@ -115,6 +115,7 @@ jobs:
           bash .github/nitro-web-compat/resolve/check.sh "$RUNNER_TEMP/snapshot" "$RUNNER_TEMP/candidate.json" >/dev/null 2>&1 || status=$?
           case "$status" in
             0) echo 'verdict=compatible' >> "$GITHUB_OUTPUT" ;;
+            # Bundler::SolveFailure exits with 6 and Bundler::GemNotFound exits with 7.
             6|7) echo 'verdict=conflict' >> "$GITHUB_OUTPUT" ;;
             *) exit 1 ;;
           esac

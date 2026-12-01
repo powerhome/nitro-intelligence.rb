@@ -1,6 +1,6 @@
 """Public nitro-web snapshot and candidate requirements used by the verifier tests."""
 
-# Support 3.13 requires moving the consumer's rspec-core. Support 3.11 conflicts with it.
+# Support 3.13 requires moving the consumer's rspec-core. Support 3.11 conflicts with it (Bundler::SolveFailure, exit 6).
 CANDIDATES = (("= 3.13.0", 0), ("= 3.11.0", 6))
 
 

@@ -51,7 +51,7 @@ module NitroWebCompat
     raise "Candidate missing from baseline" unless lock.specs.any? { |spec| spec.name == candidate.name }
 
     # The lock format omits the Ruby requirement of a same-version path gem.
-    return 6 unless candidate.required_ruby_version.satisfied_by?(Gem.ruby_version)
+    return Bundler::SolveFailure.new.status_code unless candidate.required_ruby_version.satisfied_by?(Gem.ruby_version)
 
     SyntheticBundle.prepare(lock, candidate, REGISTRY)
     return $CHILD_STATUS.exitstatus || 1 unless system(Gem.ruby, Gem.bin_path("bundler", "bundle", Bundler::VERSION),

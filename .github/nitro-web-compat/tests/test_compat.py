@@ -58,6 +58,7 @@ class CompatibilityTest(unittest.TestCase):
     def test_candidate_must_satisfy_component_and_gemfile_ranges(self):
         bundler = subprocess.check_output(["ruby", "-rbundler", "-e", "print Bundler::VERSION"], text=True)
         metadata = json.dumps({"version": "2.0", "ruby": [">= 0"], "dependencies": {}}).encode()
+        # Bundler can report an excluded version as SolveFailure (6) or GemNotFound (7).
         for component, gemfile, expected_codes in [
             (">= 1, <= 1.5", "= 1", (6, 7)),
             ("= 1", "~> 1.0", (6, 7)),
