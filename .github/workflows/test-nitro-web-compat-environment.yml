@@ -1,0 +1,13 @@
+name: Test nitro-web-compat environment restriction
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+permissions: {}
+jobs:
+  environment-test:
+    runs-on: ubuntu-latest
+    environment: nitro-web-compat
+    steps:
+      - name: Record whether the runner started
+        run: echo "The PR job reached a runner."
