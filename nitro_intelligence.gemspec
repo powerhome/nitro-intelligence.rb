@@ -15,7 +15,7 @@ Gem::Specification.new do |s|
   s.files = Dir["{app,config,db,lib}/**/*"] +
             ["Rakefile", ".yardopts", "docs/README.md", "docs/ASSISTANTS.md", "docs/CHANGELOG.md"]
 
-  s.required_ruby_version = ">= 9.0"
+  s.required_ruby_version = ">= 3.3"
 
   s.add_dependency "activesupport", "~> 7.1"
   s.add_dependency "langfuse-rb", "0.7.0"
