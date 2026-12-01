@@ -55,6 +55,18 @@ class CompatibilityTest(unittest.TestCase):
             with self.subTest(size=len(raw)), self.assertRaises(ValueError):
                 candidate.metadata(io.BytesIO(raw))
 
+    def test_incompatible_ruby_requirement_exits_with_solve_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            snapshot = work / "snapshot"
+            ruby, bundler = subprocess.check_output(
+                ["ruby", "-rbundler", "-e", "puts RUBY_VERSION, Bundler::VERSION"], text=True).splitlines()
+            write_snapshot(snapshot, ruby, bundler)
+            metadata = json.dumps({"version": "1", "ruby": [">= 99"],
+                                   "dependencies": {"rspec-support": ["~> 3.12.0"]}}).encode()
+            run = resolve(work, snapshot, bundler, metadata)
+            self.assertEqual(run.returncode, 6, run.stdout + run.stderr)
+
     def test_candidate_must_satisfy_component_and_gemfile_ranges(self):
         bundler = subprocess.check_output(["ruby", "-rbundler", "-e", "print Bundler::VERSION"], text=True)
         metadata = json.dumps({"version": "2.0", "ruby": [">= 0"], "dependencies": {}}).encode()
