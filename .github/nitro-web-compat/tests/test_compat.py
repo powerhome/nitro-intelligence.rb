@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+from public_fixture import CANDIDATES, write_snapshot
+
 COMPAT_DIR = Path(__file__).resolve().parents[1]
 CANDIDATE_DIR = COMPAT_DIR / "candidate"
 sys.path.insert(0, str(CANDIDATE_DIR))
@@ -105,60 +107,20 @@ BUNDLED WITH
             version.write_text(VERSION)
             gemspec = repo / "nitro_intelligence.gemspec"
             gemspec.write_text(GEMSPEC)
-            shas = []
-            # Support 3.13 requires moving the consumer's rspec-core. Support 3.11 conflicts with it.
-            for requirement in ["= 3.13.0", "= 3.11.0"]:
+            revisions = {}
+            for requirement, expected in CANDIDATES:
                 (repo / "dependencies.rb").write_text(f"REQUIREMENTS = {{'rspec-support' => ['{requirement}']}}\n")
                 git("add", ".")
                 git("-c", "user.name=CI", "-c", "user.email=ci@example.org",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "Change the candidate")
-                shas.append(git("rev-parse", "HEAD"))
+                revisions[git("rev-parse", "HEAD")] = expected
+            self.assertEqual(len(revisions), len(CANDIDATES))
 
             snapshot = root / "snapshot"
-            snapshot.mkdir()
             ruby, bundler = subprocess.check_output(
                 ["ruby", "-rbundler", "-e", "puts RUBY_VERSION, Bundler::VERSION"], text=True).splitlines()
-            (snapshot / ".ruby-version").write_text(ruby + "\n")
-            # Bundler lists the Windows-only root under DEPENDENCIES without a spec on this platform.
-            (snapshot / "Gemfile.lock").write_text(f"""GIT
-  remote: https://example.invalid/component.git
-  revision: {'a' * 40}
-  specs:
-    example-component (1)
-      nitro_intelligence (= 1)
-      rspec-core (>= 3.12, <= 3.13.0)
-
-PATH
-  remote: absent
-  specs:
-    example-app (1)
-      example-component
-      nitro_intelligence (= 1)
-
-GEM
-  remote: https://rubygems.org/
-  specs:
-    nitro_intelligence (1)
-      rspec-support (~> 3.12.0)
-    rake (13.2.1)
-    rspec-core (3.12.0)
-      rspec-support (~> 3.12.0)
-    rspec-support (3.12.0)
-
-PLATFORMS
-  ruby
-
-DEPENDENCIES
-  example-app!
-  example-component!
-  example-windows-only
-  nitro_intelligence (= 1)
-  rake
-
-BUNDLED WITH
-   {bundler}
-""")
-            for sha, expected in zip(shas, (0, 6)):
+            write_snapshot(snapshot, ruby, bundler)
+            for sha, expected in revisions.items():
                 work = root / sha
                 work.mkdir()
                 git("checkout", "-q", "--detach", sha)
@@ -185,7 +147,6 @@ BUNDLED WITH
                 else:
                     # A conflict leaves Bundler's starting lockfile in the working directory.
                     self.assertEqual((work / "Gemfile.lock").read_bytes(), (snapshot / "Gemfile.lock").read_bytes())
-            self.assertNotEqual(*shas)
 
             gemspec.rename(repo / "linked.rb")
             gemspec.symlink_to("linked.rb")
