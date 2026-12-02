@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.0](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.3.2...v4.4.0) (2026-12-02)
+
+
+### Added
+
+* **embeddings:** take a per-request instruction on embed_query ([#241](https://github.com/powerhome/nitro-intelligence.rb/issues/241)) ([dadc251](https://github.com/powerhome/nitro-intelligence.rb/commit/dadc251ea2e0b58b48fe4ed4378fd9787e29474a))
+* **models:** take models the app does not list from the gateway's model info ([#223](https://github.com/powerhome/nitro-intelligence.rb/issues/223)) ([25a4a11](https://github.com/powerhome/nitro-intelligence.rb/commit/25a4a11cb4d3bc9c40dba0f15702fed2dcc0e5ad))
+
+
+### Fixed
+
+* **deps:** allow openai 0.86 through 1.x ([#267](https://github.com/powerhome/nitro-intelligence.rb/issues/267)) ([cdce0c2](https://github.com/powerhome/nitro-intelligence.rb/commit/cdce0c2b586d1c467e7701bf4d3325716f483f7d))
+
 ## [4.3.2](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.3.1...v4.3.2) (2026-11-23)
 
 
