@@ -139,21 +139,22 @@ jobs:
             --jq "map(select(.title == env.TITLE)) | first | .number // empty")
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "It failed again, on a $EVENT run: $RUN_URL"
+            echo "url=$(gh issue view "$number" --json url --jq .url)" >> "$GITHUB_OUTPUT"
           else
             url=$(gh issue create --title "$TITLE" --body "The end-to-end suite against the real inference gateway and Cerebro failed on main, on a $EVENT run: $RUN_URL
 
           A failure here, with no change to this repository, usually means the gateway or Cerebro changed in a way that breaks this client. The next run that passes on main closes this issue.
 
           cc @powerhome/metal-men")
-            echo "created=$url" >> "$GITHUB_OUTPUT"
+            echo "url=$url" >> "$GITHUB_OUTPUT"
           fi
 
       # An issue opened with the job's own token triggers no workflow, so the project workflow never
-      # sees it; this adds it instead, with the project App that workflow uses. Only a new issue is
-      # placed: a further failure leaves the open issue's Status and Priority as people have set them.
+      # sees it; this adds it instead, with the project App that workflow uses. Every failing run
+      # checks the open issue, so one whose placement failed is placed by the next failure. Only a
+      # field with no value is set: Status and Priority that people have set are left as they are.
       - name: Mint project App token
         id: app-token
-        if: steps.issue.outputs.created
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_PROJECT_APP_CLIENT_ID }}
@@ -163,23 +164,30 @@ jobs:
           permission-organization-projects: write
 
       - name: Put the issue in the project's Backlog at P0
-        if: steps.issue.outputs.created
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          ISSUE_URL: ${{ steps.issue.outputs.created }}
+          ISSUE_URL: ${{ steps.issue.outputs.url }}
         run: |
           set -euo pipefail
           project=$(gh api graphql \
             -f query='query { organization(login: "powerhome") { projectV2(number: 18) { id status: field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } } priority: field(name: "Priority") { ... on ProjectV2SingleSelectField { id options { id name } } } } } }' \
             --jq '.data.organization.projectV2')
           project_id=$(jq -r '.id' <<<"$project")
-          content_id=$(gh api graphql -f query='query($url: URI!) { resource(url: $url) { ... on Issue { id } } }' \
-            -f url="$ISSUE_URL" --jq '.data.resource.id')
-          item_id=$(gh api graphql \
-            -f query='mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } } }' \
-            -f project="$project_id" -f content="$content_id" --jq '.data.addProjectV2ItemById.item.id')
+          issue=$(gh api graphql \
+            -f query='query($url: URI!) { resource(url: $url) { ... on Issue { id projectItems(first: 50) { nodes { id project { id } status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } priority: fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } } } }' \
+            -f url="$ISSUE_URL" --jq '.data.resource')
+          item=$(jq -c --arg project "$project_id" '.projectItems.nodes[] | select(.project.id == $project)' <<<"$issue")
+          if [ -z "$item" ]; then
+            item=$(gh api graphql \
+              -f query='mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } } }' \
+              -f project="$project_id" -f content="$(jq -r '.id' <<<"$issue")" --jq '.data.addProjectV2ItemById.item')
+          fi
+          item_id=$(jq -r '.id' <<<"$item")
           set_option() {
             local field_id option_id
+            if [ -n "$(jq -r --arg field "$1" '.[$field].name // empty' <<<"$item")" ]; then
+              return
+            fi
             field_id=$(jq -r --arg field "$1" '.[$field].id' <<<"$project")
             option_id=$(jq -r --arg field "$1" --arg name "$2" '.[$field].options[] | select(.name == $name) | .id' <<<"$project")
             if [ -z "$option_id" ]; then
@@ -192,7 +200,7 @@ jobs:
           }
           set_option status Backlog
           set_option priority P0
-          echo "Put $ISSUE_URL in the project's Backlog at P0"
+          echo "$ISSUE_URL is in the project, with any unset Status and Priority set to Backlog and P0"
 
   # The open failure issue stays open until a run on main passes, and that run closes it, so the issue
   # always says whether main is broken. It shares the report's concurrency group, so a pass and a
