@@ -65,6 +65,59 @@ RSpec.describe DeprecationCheck do
       RUBY
     end
 
+    it "names a method defined in class << self as a class method" do
+      deprecations = described_class.deprecations("lib/a.rb" => <<~RUBY)
+        class Client
+          class << self
+            def run
+              NitroIntelligence.deprecator.warn("Client.run is deprecated")
+            end
+          end
+        end
+      RUBY
+
+      expect(deprecations.map(&:id)).to eq(["Client.run"])
+    end
+
+    it "names the methods a deprecate declaration gives as keywords, but not its deprecator" do
+      deprecations = described_class.deprecations("lib/a.rb" => <<~RUBY)
+        class Client
+          deprecate :gone, old: :run, deprecator: NitroIntelligence.deprecator
+        end
+      RUBY
+
+      expect(deprecations.map(&:id)).to contain_exactly("Client#gone", "Client#old")
+    end
+
+    it "reads YARD @deprecated tags on methods and @!method directives, with their removal version" do
+      deprecations = described_class.deprecations("lib/a.rb" => <<~RUBY)
+        module NitroIntelligence
+          class Assistant
+            # Runs it.
+            #
+            # @deprecated Use {#run}`(...).reply`.
+            #   Removed in 5.0.
+            # @return [String, nil]
+            def await_run; end
+
+            # @!method pending(thread_id:)
+            #   @deprecated (see Assistants#pending)
+            # @!method current(thread_id:)
+            #   @return [Array]
+            delegate :pending, :current, to: :client
+
+            # Current.
+            def live; end
+          end
+        end
+      RUBY
+
+      expect(deprecations.map { |deprecation| [deprecation.id, deprecation.line, deprecation.horizons] }).to contain_exactly(
+        ["NitroIntelligence::Assistant#await_run", 8, ["5.0"]],
+        ["NitroIntelligence::Assistant#pending", 10, []]
+      )
+    end
+
     it "ignores warn calls on anything but a deprecator" do
       expect(described_class.deprecations("lib/a.rb" => <<~RUBY)).to be_empty
         class Foo
@@ -103,6 +156,59 @@ RSpec.describe DeprecationCheck do
 
       expect(problems(version: "4.4.0", previous_version: "4.3.2", sources: { "lib/a.rb" => source })).to contain_exactly(
         "lib/a.rb:4: NitroIntelligence::Assistants#await_run names 4.4 as its removal, and this release is 4.4.0"
+      )
+    end
+
+    it "matches a removal version at the start of a sentence" do
+      source = deprecated_method.sub("in a future major release", "soon. Removed in 4.4.")
+
+      expect(problems(version: "4.4.0", previous_version: "4.3.2", sources: { "lib/a.rb" => source })).to contain_exactly(
+        a_string_including("names 4.4 as its removal")
+      )
+    end
+
+    it "reads a deprecator spelled with a leading ::" do
+      source = deprecator.sub("ActiveSupport::", "::ActiveSupport::")
+
+      expect(problems(version: "6.0.0", previous_version: "5.4.1", sources: { "lib/d.rb" => source }, previous_sources: {}))
+        .to contain_exactly(a_string_including("names 6.0 as its removal"))
+    end
+
+    it "takes a horizon in words as due at the next major release" do
+      source = deprecator.sub('"6.0"', '"a future major release"')
+      sources = { "lib/d.rb" => source, "lib/a.rb" => deprecated_method }
+
+      expect(problems(version: "4.3.3", previous_version: "4.3.2", sources:)).to be_empty
+      expect(problems(version: "5.0.0", previous_version: "4.3.2", sources:)).to contain_exactly(
+        a_string_including("NitroIntelligence::Assistants#await_run was deprecated in 4.3.2")
+      )
+    end
+
+    it "lets a major release keep a deprecation that promised a later version, until that version" do
+      source = deprecated_method.sub("in a future major release", "in 6.0")
+
+      expect(problems(version: "5.0.0", previous_version: "4.3.2", sources: { "lib/a.rb" => source })).to be_empty
+      expect(problems(version: "6.0.0", previous_version: "5.4.1", sources: { "lib/a.rb" => source })).to include(
+        a_string_including("names 6.0 as its removal")
+      )
+    end
+
+    it "lets a major release keep deprecations the deprecator's horizon promises to a later version" do
+      sources = { "lib/d.rb" => deprecator, "lib/a.rb" => deprecated_method }
+
+      expect(problems(version: "5.0.0", previous_version: "4.3.2", sources:)).to be_empty
+    end
+
+    it "fails a major release that keeps a method documented as deprecated" do
+      source = <<~RUBY
+        class Assistant
+          # @deprecated Use {#run}.
+          def await_run; end
+        end
+      RUBY
+
+      expect(problems(version: "5.0.0", previous_version: "4.3.2", sources: { "lib/a.rb" => source })).to contain_exactly(
+        a_string_including("Assistant#await_run was deprecated in 4.3.2")
       )
     end
 
