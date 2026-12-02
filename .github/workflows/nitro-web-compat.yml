@@ -6,6 +6,9 @@ on:
 permissions: {}
 env:
   CANDIDATE_SHA: ${{ github.event.workflow_run.head_sha }}
+  UNSUPPORTED_MESSAGE: The candidate gemspec could not be loaded or its dependency metadata was unsupported.
+  CONFLICT_MESSAGE: nitro-web cannot resolve the candidate requirements. Review them or coordinate a nitro-web dependency update.
+  ERROR_MESSAGE: Verification could not finish. Rerun the verifier or contact a maintainer.
 concurrency:
   group: nitro-web-compat-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: false
@@ -48,7 +51,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - id: extract
+      - name: Read the candidate gemspec
+        id: extract
         env:
           HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
         run: |
@@ -63,7 +67,10 @@ jobs:
             echo "metadata=$data" >> "$GITHUB_OUTPUT"
           elif [[ $? == 2 ]]; then
             echo 'unsupported=true' >> "$GITHUB_OUTPUT"
+            echo "::error::$UNSUPPORTED_MESSAGE"
+            exit 1
           else
+            echo "::error::$ERROR_MESSAGE"
             exit 1
           fi
 
@@ -116,8 +123,15 @@ jobs:
           case "$status" in
             0) echo 'verdict=compatible' >> "$GITHUB_OUTPUT" ;;
             # Bundler::SolveFailure exits with 6 and Bundler::GemNotFound exits with 7.
-            6|7) echo 'verdict=conflict' >> "$GITHUB_OUTPUT" ;;
-            *) exit 1 ;;
+            6|7)
+              echo 'verdict=conflict' >> "$GITHUB_OUTPUT"
+              echo "::error::$CONFLICT_MESSAGE"
+              exit 1
+              ;;
+            *)
+              echo "::error::$ERROR_MESSAGE"
+              exit 1
+              ;;
           esac
 
   report:
@@ -141,14 +155,10 @@ jobs:
         run: |
           case "$RESOLVED/$VERDICT/$UNSUPPORTED" in
             success/compatible/) state=success; message='The targeted update resolves for nitro-web.' ;;
-            success/conflict/) state=failure; message='Review the candidate requirements or coordinate a nitro-web dependency update.' ;;
-            */*/true) state=failure; message='The candidate gemspec could not be loaded or its dependency metadata was unsupported.' ;;
-            *) state=error; message='Verification could not finish. Rerun the verifier or contact a maintainer.' ;;
+            failure/conflict/) state=failure; message=$CONFLICT_MESSAGE ;;
+            */*/true) state=failure; message=$UNSUPPORTED_MESSAGE ;;
+            *) state=error; message=$ERROR_MESSAGE ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/statuses/$CANDIDATE_SHA" --silent -f context='Installs in nitro-web' \
             -f state="$state" -f description="$message" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          if [[ "$state" != success ]]; then
-            printf '::error title=Installs in nitro-web::%s\n' "$message"
-            exit 1
-          fi
