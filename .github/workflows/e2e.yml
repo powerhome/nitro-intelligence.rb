@@ -109,7 +109,9 @@ jobs:
   # A failure on main, from the weekday run, a push or a manual run, has no PR to show it on, and
   # GitHub notifies only whoever last edited the schedule. It is reported in an issue for the
   # repository's owners instead, one at a time: a further failure comments on the open one. A manual
-  # run of another branch reports nothing, since its failure says nothing of main.
+  # run of another branch reports nothing, since its failure says nothing of main. A new issue goes
+  # straight into the Nitro Intelligence project's Backlog at P0, skipping triage, since main is
+  # broken and the suite stands in for every consumer of the gateway.
   report:
     name: Report a failure on main
     needs: gateway
@@ -125,6 +127,7 @@ jobs:
       issues: write
     steps:
       - name: Open or update the failure issue
+        id: issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -137,9 +140,56 @@ jobs:
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "It failed again, on a $EVENT run: $RUN_URL"
           else
-            gh issue create --title "$TITLE" --body "The end-to-end suite against the real inference gateway and Cerebro failed on main, on a $EVENT run: $RUN_URL
+            url=$(gh issue create --title "$TITLE" --body "The end-to-end suite against the real inference gateway and Cerebro failed on main, on a $EVENT run: $RUN_URL
 
           A failure here, with no change to this repository, usually means the gateway or Cerebro changed in a way that breaks this client. Close this issue once it passes again.
 
-          cc @powerhome/metal-men"
+          cc @powerhome/metal-men")
+            echo "created=$url" >> "$GITHUB_OUTPUT"
           fi
+
+      # An issue opened with the job's own token triggers no workflow, so the project workflow never
+      # sees it; this adds it instead, with the project App that workflow uses. Only a new issue is
+      # placed: a further failure leaves the open issue's Status and Priority as people have set them.
+      - name: Mint project App token
+        id: app-token
+        if: steps.issue.outputs.created
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GH_PROJECT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_PROJECT_APP_PRIVATE_KEY }}
+          owner: powerhome
+          permission-issues: read
+          permission-organization-projects: write
+
+      - name: Put the issue in the project's Backlog at P0
+        if: steps.issue.outputs.created
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_URL: ${{ steps.issue.outputs.created }}
+        run: |
+          set -euo pipefail
+          project=$(gh api graphql \
+            -f query='query { organization(login: "powerhome") { projectV2(number: 18) { id status: field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } } priority: field(name: "Priority") { ... on ProjectV2SingleSelectField { id options { id name } } } } } }' \
+            --jq '.data.organization.projectV2')
+          project_id=$(jq -r '.id' <<<"$project")
+          content_id=$(gh api graphql -f query='query($url: URI!) { resource(url: $url) { ... on Issue { id } } }' \
+            -f url="$ISSUE_URL" --jq '.data.resource.id')
+          item_id=$(gh api graphql \
+            -f query='mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } } }' \
+            -f project="$project_id" -f content="$content_id" --jq '.data.addProjectV2ItemById.item.id')
+          set_option() {
+            local field_id option_id
+            field_id=$(jq -r --arg field "$1" '.[$field].id' <<<"$project")
+            option_id=$(jq -r --arg field "$1" --arg name "$2" '.[$field].options[] | select(.name == $name) | .id' <<<"$project")
+            if [ -z "$option_id" ]; then
+              echo "::error::The project's $1 field has no \"$2\" option."
+              exit 1
+            fi
+            gh api graphql \
+              -f query='mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) { projectV2Item { id } } }' \
+              -f project="$project_id" -f item="$item_id" -f field="$field_id" -f option="$option_id" > /dev/null
+          }
+          set_option status Backlog
+          set_option priority P0
+          echo "Put $ISSUE_URL in the project's Backlog at P0"
