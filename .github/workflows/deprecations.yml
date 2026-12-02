@@ -1,0 +1,41 @@
+# On release-please's release PR, checks that the release removes what its deprecations promise:
+# no deprecation names a removal version the release reaches, and a major release carries no
+# deprecation an earlier release already shipped. Only the release PR knows the version it
+# releases, so other PRs skip it. release-please refreshes the PR whenever main moves, which runs
+# this again, so fixing a deprecation on main is what turns it green.
+
+name: Deprecations
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  deprecations:
+    name: Release removes due deprecations
+    if: startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The full history, for the previous release's tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      # The base's manifest holds the last released version; the release PR's has the next one.
+      - name: Check the release's deprecations
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          previous=$(git show "$BASE_SHA:.release-please-manifest.json" | jq -er '."."')
+          bundle exec rake "deprecations[$previous]"
