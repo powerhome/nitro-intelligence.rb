@@ -55,6 +55,16 @@ RSpec.describe DeprecationCheck do
       )
     end
 
+    it "reads past keyword splats in calls that are not deprecations" do
+      expect(described_class.deprecations("lib/a.rb" => <<~RUBY)).to be_empty
+        class Foo
+          def bar(**options)
+            warn("bar", **options)
+          end
+        end
+      RUBY
+    end
+
     it "ignores warn calls on anything but a deprecator" do
       expect(described_class.deprecations("lib/a.rb" => <<~RUBY)).to be_empty
         class Foo
@@ -64,6 +74,13 @@ RSpec.describe DeprecationCheck do
           end
         end
       RUBY
+    end
+  end
+
+  describe ".deprecator_horizons" do
+    it "fails on a horizon it cannot read" do
+      expect { described_class.deprecator_horizons("lib/d.rb" => 'ActiveSupport::Deprecation.new(HORIZON, "x")') }
+        .to raise_error(ArgumentError, %r{lib/d.rb:1: the deprecator's horizon is not a string literal})
     end
   end
 
@@ -91,7 +108,7 @@ RSpec.describe DeprecationCheck do
 
     it "fails a major release that still carries a deprecation an earlier release shipped" do
       expect(problems(version: "5.0.0", previous_version: "4.3.2", sources: { "lib/a.rb" => deprecated_method })).to contain_exactly(
-        "lib/a.rb:4: NitroIntelligence::Assistants#await_run was deprecated in 4.3.2 or earlier, and major release 5.0.0 still has it"
+        "lib/a.rb:4: NitroIntelligence::Assistants#await_run was deprecated in 4.3.2 or earlier, and major release 5.0.0 still warns of it"
       )
     end
 

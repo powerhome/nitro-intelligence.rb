@@ -40,7 +40,7 @@ module DeprecationCheck
     released = previous.to_set(&:id)
     current.select { |deprecation| released.include?(deprecation.id) }.map do |deprecation|
       "#{deprecation.path}:#{deprecation.line}: #{deprecation.id} was deprecated in #{previous_version} " \
-        "or earlier, and major release #{version} still has it"
+        "or earlier, and major release #{version} still warns of it"
     end
   end
 
@@ -125,7 +125,10 @@ module DeprecationCheck
     def keyword_argument?(node, name)
       Array(node.arguments&.arguments).any? do |argument|
         argument.is_a?(Prism::KeywordHashNode) &&
-          argument.elements.any? { |element| element.key.is_a?(Prism::SymbolNode) && element.key.unescaped == name.to_s }
+          argument.elements.any? do |element|
+            key = element.is_a?(Prism::AssocNode) && element.key
+            key.is_a?(Prism::SymbolNode) && key.unescaped == name.to_s
+          end
       end
     end
 
@@ -175,10 +178,14 @@ module DeprecationCheck
     def visit_call_node(node)
       if node.name == :new && node.receiver&.slice == "ActiveSupport::Deprecation"
         horizon = node.arguments&.arguments&.first
-        if horizon.is_a?(Prism::StringNode)
-          @deprecators << Deprecation.new(id: "ActiveSupport::Deprecation.new", path: @path,
-                                          line: node.location.start_line, horizons: [horizon.unescaped])
+        # Anything but a literal would pass unread, leaving the horizon unchecked.
+        unless horizon.is_a?(Prism::StringNode)
+          raise ArgumentError, "#{@path}:#{node.location.start_line}: the deprecator's horizon is not a string " \
+                               "literal, so the check cannot read it"
         end
+
+        @deprecators << Deprecation.new(id: "ActiveSupport::Deprecation.new", path: @path,
+                                        line: node.location.start_line, horizons: [horizon.unescaped])
       end
       super
     end
