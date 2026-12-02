@@ -112,6 +112,9 @@ jobs:
   # run of another branch reports nothing, since its failure says nothing of main. A new issue goes
   # straight into the Nitro Intelligence project's Backlog at P0, skipping triage, since main is
   # broken and the suite stands in for every consumer of the gateway.
+  #
+  # Only issues the Actions bot opened are the failure issue, so a person's issue that happens to
+  # share the title is never commented on, placed or closed.
   report:
     name: Report a failure on main
     needs: gateway
@@ -124,10 +127,34 @@ jobs:
       group: e2e-failure-report
       cancel-in-progress: false
     permissions:
+      actions: read
       issues: write
     steps:
+      # The lock serializes reports in the order they reach it, not the order their runs started, so
+      # a run that finished testing after a newer one could otherwise overwrite the newer result.
+      # A newer run on main whose suite has finished, passing or failing, reports in this run's place.
+      - name: Check for a newer result on main
+        id: newer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          for id in $(gh run list --workflow e2e.yml --branch main --limit 50 --json databaseId,number,event \
+            --jq 'map(select(.number > (env.RUN_NUMBER | tonumber) and .event != "pull_request")) | .[].databaseId'); do
+            conclusion=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
+              --jq '.jobs[] | select(.name == "Inference gateway") | .conclusion // empty')
+            if [ "$conclusion" = success ] || [ "$conclusion" = failure ]; then
+              echo "::notice::Run $id, newer than this one, has already tested main ($conclusion) and reports instead."
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+
       - name: Open or update the failure issue
         id: issue
+        if: steps.newer.outputs.superseded != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -135,7 +162,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
         run: |
-          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+          number=$(gh issue list --state open --author app/github-actions --search "\"$TITLE\" in:title" --json number,title \
             --jq "map(select(.title == env.TITLE)) | first | .number // empty")
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "It failed again, on a $EVENT run: $RUN_URL"
@@ -155,6 +182,7 @@ jobs:
       # field with no value is set: Status and Priority that people have set are left as they are.
       - name: Mint project App token
         id: app-token
+        if: steps.issue.outputs.url
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.GH_PROJECT_APP_CLIENT_ID }}
@@ -164,6 +192,7 @@ jobs:
           permission-organization-projects: write
 
       - name: Put the issue in the project's Backlog at P0
+        if: steps.issue.outputs.url
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ISSUE_URL: ${{ steps.issue.outputs.url }}
@@ -204,7 +233,8 @@ jobs:
 
   # The open failure issue stays open until a run on main passes, and that run closes it, so the issue
   # always says whether main is broken. It shares the report's concurrency group, so a pass and a
-  # failure never race on the same issue; when one waits behind another, the newer run's result wins.
+  # failure never race on the same issue, and it makes the same check for a newer result, so a pass
+  # that finished after a newer failure leaves that failure's issue open.
   resolve:
     name: Close the failure issue once main passes
     needs: gateway
@@ -214,9 +244,31 @@ jobs:
       group: e2e-failure-report
       cancel-in-progress: false
     permissions:
+      actions: read
       issues: write
     steps:
+      - name: Check for a newer result on main
+        id: newer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          for id in $(gh run list --workflow e2e.yml --branch main --limit 50 --json databaseId,number,event \
+            --jq 'map(select(.number > (env.RUN_NUMBER | tonumber) and .event != "pull_request")) | .[].databaseId'); do
+            conclusion=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
+              --jq '.jobs[] | select(.name == "Inference gateway") | .conclusion // empty')
+            if [ "$conclusion" = success ] || [ "$conclusion" = failure ]; then
+              echo "::notice::Run $id, newer than this one, has already tested main ($conclusion) and reports instead."
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+
       - name: Close the failure issue
+        id: issue
+        if: steps.newer.outputs.superseded != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -224,8 +276,53 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
         run: |
-          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
-            --jq "map(select(.title == env.TITLE)) | first | .number // empty")
-          if [ -n "$number" ]; then
-            gh issue close "$number" --reason completed --comment "It passes again, on a $EVENT run: $RUN_URL"
+          issue=$(gh issue list --state open --author app/github-actions --search "\"$TITLE\" in:title" --json number,title,url \
+            --jq "map(select(.title == env.TITLE)) | first // empty")
+          if [ -n "$issue" ]; then
+            gh issue close "$(jq -r .number <<<"$issue")" --reason completed --comment "It passes again, on a $EVENT run: $RUN_URL"
+            echo "url=$(jq -r .url <<<"$issue")" >> "$GITHUB_OUTPUT"
           fi
+
+      # Closing the issue with the job's own token triggers no workflow either, so the project
+      # workflow never moves it to Done, and the project's own close automation is off. This moves it,
+      # with the same App, if it is on the project.
+      - name: Mint project App token
+        id: app-token
+        if: steps.issue.outputs.url
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GH_PROJECT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_PROJECT_APP_PRIVATE_KEY }}
+          owner: powerhome
+          permission-issues: read
+          permission-organization-projects: write
+
+      - name: Move the issue to Done in the project
+        if: steps.issue.outputs.url
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_URL: ${{ steps.issue.outputs.url }}
+        run: |
+          set -euo pipefail
+          project=$(gh api graphql \
+            -f query='query { organization(login: "powerhome") { projectV2(number: 18) { id status: field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } } } } }' \
+            --jq '.data.organization.projectV2')
+          project_id=$(jq -r '.id' <<<"$project")
+          item_id=$(gh api graphql \
+            -f query='query($url: URI!) { resource(url: $url) { ... on Issue { projectItems(first: 50) { nodes { id project { id } } } } } }' \
+            -f url="$ISSUE_URL" --jq '.data.resource.projectItems.nodes' \
+            | jq -r --arg project "$project_id" '.[] | select(.project.id == $project) | .id')
+          if [ -z "$item_id" ]; then
+            echo "$ISSUE_URL is not in the project; nothing to move"
+            exit 0
+          fi
+          field_id=$(jq -r '.status.id' <<<"$project")
+          option_id=$(jq -r '.status.options[] | select(.name == "Done") | .id' <<<"$project")
+          if [ -z "$option_id" ]; then
+            echo "::error::The project's Status field has no \"Done\" option."
+            exit 1
+          fi
+          gh api graphql \
+            -f query='mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) { projectV2Item { id } } }' \
+            -f project="$project_id" -f item="$item_id" -f field="$field_id" -f option="$option_id" > /dev/null
+          echo "$ISSUE_URL is Done in the project"
