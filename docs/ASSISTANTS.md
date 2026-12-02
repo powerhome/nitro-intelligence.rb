@@ -592,7 +592,7 @@ result = assistant.run(thread_id:, messages: [{ role: "user", content: "Can it b
 
 ### `#close_escalation`
 
-Closes the conversation for good: the thread refuses every run after it. Takes `thread_id`, `assistant_id` (supplied by an `Assistant`), `escalation_id`, `reviewer_id` and an optional `reviewed_at`, and returns the closed `Escalation`.
+Closes the conversation for good: the thread refuses every run after it. Takes `thread_id`, `escalation_id`, `reviewer_id` and an optional `reviewed_at`, and returns the closed `Escalation`.
 
 ```ruby
 assistant.close_escalation(thread_id:, escalation_id: escalation.id, reviewer_id: "jane@sunbeam.example")
