@@ -118,6 +118,33 @@ RSpec.describe DeprecationCheck do
       )
     end
 
+    it "keeps a directive tag's continuation lines, and names a directive in class << self as a class method" do
+      deprecations = described_class.deprecations("lib/a.rb" => <<~RUBY)
+        class Client
+          class << self
+            # @!method run
+            #   @deprecated Use call.
+            #     Removed in 4.5.
+            delegate :run, to: :backend
+          end
+        end
+      RUBY
+
+      expect(deprecations.map { |deprecation| [deprecation.id, deprecation.horizons] }).to eq([["Client.run", ["4.5"]]])
+    end
+
+    it "gives each method a deprecate declaration names the removal version of its own message" do
+      deprecations = described_class.deprecations("lib/a.rb" => <<~RUBY)
+        class Client
+          deprecate :gone, legacy: :run, slower: "removed in 6.0", deprecator: NitroIntelligence.deprecator
+        end
+      RUBY
+
+      expect(deprecations.to_h { |deprecation| [deprecation.id, deprecation.horizons] }).to eq(
+        "Client#gone" => [], "Client#legacy" => [], "Client#slower" => ["6.0"]
+      )
+    end
+
     it "ignores warn calls on anything but a deprecator" do
       expect(described_class.deprecations("lib/a.rb" => <<~RUBY)).to be_empty
         class Foo
@@ -197,6 +224,75 @@ RSpec.describe DeprecationCheck do
       sources = { "lib/d.rb" => deprecator, "lib/a.rb" => deprecated_method }
 
       expect(problems(version: "5.0.0", previous_version: "4.3.2", sources:)).to be_empty
+    end
+
+    it "keeps a promise any record of a method makes, though another record of it names no version" do
+      source = <<~RUBY
+        class Client
+          # @deprecated Use the replacement.
+          def run
+            NitroIntelligence.deprecator.warn("Client#run is deprecated and removed in 6.0")
+          end
+        end
+      RUBY
+
+      expect(problems(version: "5.0.0", previous_version: "4.4.0", sources: { "lib/a.rb" => source })).to be_empty
+    end
+
+    it "keeps the latest removal promised, whether the previous release published it or this one makes it" do
+      published = deprecated_method.sub("in a future major release", "in 6.0")
+
+      expect(problems(version: "5.0.0", previous_version: "4.4.0", sources: { "lib/a.rb" => deprecated_method },
+                      previous_sources: { "lib/a.rb" => published })).to be_empty
+      expect(problems(version: "5.0.0", previous_version: "4.4.0", sources: { "lib/a.rb" => published },
+                      previous_sources: { "lib/a.rb" => deprecated_method })).to be_empty
+    end
+
+    it "fails a deprecation whose (see ...) names a method the release no longer has, in any release" do
+      wrapper = <<~RUBY
+        module NitroIntelligence
+          class Assistant
+            # @!method tool_calls_pending_review(thread_id:)
+            #   @deprecated (see Assistants#tool_calls_pending_review)
+            delegate :tool_calls_pending_review, to: :client
+          end
+        end
+      RUBY
+      target = <<~RUBY
+        module NitroIntelligence
+          class Assistants
+            # @deprecated Use under_review.
+            def tool_calls_pending_review(thread_id:); end
+          end
+        end
+      RUBY
+
+      expect(problems(version: "4.4.1", previous_version: "4.4.0",
+                      sources: { "lib/a.rb" => wrapper, "lib/b.rb" => target })).to be_empty
+      expect(problems(version: "4.4.1", previous_version: "4.4.0", sources: { "lib/a.rb" => wrapper },
+                      previous_sources: { "lib/a.rb" => wrapper, "lib/b.rb" => target })).to contain_exactly(
+                        "lib/a.rb:3: NitroIntelligence::Assistant#tool_calls_pending_review is deprecated as " \
+                        "Assistants#tool_calls_pending_review, which this release no longer has"
+                      )
+    end
+
+    it "takes the removal promised by the deprecation a (see ...) tag refers to" do
+      wrapper = <<~RUBY
+        class Assistant
+          # @!method pending
+          #   @deprecated (see Assistants#pending)
+          delegate :pending, to: :client
+        end
+      RUBY
+      target = <<~RUBY
+        class Assistants
+          # @deprecated Use under_review. Removed in 6.0.
+          def pending; end
+        end
+      RUBY
+      sources = { "lib/a.rb" => wrapper, "lib/b.rb" => target }
+
+      expect(problems(version: "5.0.0", previous_version: "4.4.0", sources:)).to be_empty
     end
 
     it "fails a major release that keeps a method documented as deprecated" do

@@ -6,15 +6,23 @@ require "rubygems"
 # version it releases. A deprecation promises its removal: a release fails the check when a
 # deprecation it ships names a removal version the release has reached, and a major release fails
 # it when it still ships a deprecation that an earlier release already carried, since a major is
-# where deprecations are removed. A deprecation that promises a later version, itself or through
-# the deprecator's horizon, keeps that promise instead: it may stay until that version.
+# where deprecations are removed. A deprecation that promises a later version keeps that promise
+# instead, and may stay until that version: the latest promise counts, whether the previous release
+# published it or this one makes it, in a warning, a YARD tag, a deprecation its tag refers to with
+# `(see ...)`, or the deprecator's horizon. A deprecation whose `(see ...)` names a method the
+# release no longer has fails in any release.
 #
 # A deprecation is a deprecator warning or `deprecate` declaration, or a YARD `@deprecated` tag on a
 # method or `@!method` directive.
 module DeprecationCheck
   # A deprecation in the source: `id` is the method or warning it deprecates, the same across
   # releases however the file around it moves.
-  Deprecation = Data.define(:id, :path, :line, :horizons)
+  # `see` is the method a YARD `@deprecated (see ...)` tag refers to, if any.
+  Deprecation = Data.define(:id, :path, :line, :horizons, :see) do
+    def initialize(id:, path:, line:, horizons:, see: nil)
+      super
+    end
+  end
 
   # A removal version a deprecation message names, as in "is removed in 5.0".
   REMOVAL_VERSION = /\bremoved (?:in|from) (?:nitro_intelligence )?v?(\d+(?:\.\d+)*)/i
@@ -30,11 +38,13 @@ module DeprecationCheck
   # one.
   def self.problems(version:, previous_version:, sources:, previous_sources:)
     version = Gem::Version.new(version)
-    current = deprecations(sources)
+    current, defined = scan(sources)
+    previous, = scan(previous_sources)
     deprecators = deprecator_horizons(sources)
-    previous = deprecations(previous_sources)
+    promised = versions(deprecators + deprecator_horizons(previous_sources))
     (reached(version, current + deprecators) +
-      carried(version, Gem::Version.new(previous_version), current, previous, promised: versions(deprecators))).uniq
+      carried(version, Gem::Version.new(previous_version), current, previous, promised:) +
+      dangling(current, defined)).uniq
   end
 
   # The versions among `deprecations`' horizons.
@@ -54,17 +64,42 @@ module DeprecationCheck
     end
   end
 
-  # Deprecations an earlier release shipped that a major release still carries, other than those
-  # promised a later version, by themselves or by the deprecator's horizon (`promised`).
+  # Deprecated methods an earlier release shipped that a major release still carries, other than
+  # those promised a later version: by any record of the method, in either release, by what their
+  # tags refer to, or by the deprecator's horizon (`promised`).
   def self.carried(version, previous_version, current, previous, promised: [])
     return [] unless version.segments.first > previous_version.segments.first
 
-    released = previous.to_set(&:id)
-    due = current.reject { |deprecation| (versions([deprecation]) + promised).any? { |horizon| horizon > version } }
-    due.select { |deprecation| released.include?(deprecation.id) }.uniq(&:id).map do |deprecation|
-      "#{deprecation.path}:#{deprecation.line}: #{deprecation.id} was deprecated in #{previous_version} " \
-        "or earlier, and major release #{version} still warns of it"
+    released = previous.group_by(&:id)
+    current.group_by(&:id).filter_map do |id, records|
+      next unless released.key?(id)
+
+      related = records + released[id] + referenced(records + released[id], current + previous)
+      next if (versions(related) + promised).any? { |horizon| horizon > version }
+
+      "#{records.first.path}:#{records.first.line}: #{id} was deprecated in #{previous_version} or earlier, " \
+        "and major release #{version} still warns of it"
     end
+  end
+
+  # Deprecations whose `(see ...)` tag names a method this release does not have.
+  def self.dangling(deprecations, defined)
+    missing = deprecations.select(&:see).reject { |deprecation| defined.any? { |id| refers?(deprecation.see, id) } }
+    missing.map do |deprecation|
+      "#{deprecation.path}:#{deprecation.line}: #{deprecation.id} is deprecated as #{deprecation.see}, " \
+        "which this release no longer has"
+    end
+  end
+
+  # The deprecations among `all` that `records`' tags refer to.
+  def self.referenced(records, all)
+    targets = records.filter_map(&:see)
+    all.select { |deprecation| targets.any? { |target| refers?(target, deprecation.id) } }
+  end
+
+  # Whether `reference`, as written in a YARD tag, names the method `id`, which is fully qualified.
+  def self.refers?(reference, id)
+    id == reference || id.end_with?("::#{reference}")
   end
 
   # The Ruby files under `lib` as of `ref`, a commit or tag, mapped from path to source.
@@ -79,12 +114,19 @@ module DeprecationCheck
 
   # Every deprecation in `sources`.
   def self.deprecations(sources)
-    sources.flat_map do |path, source|
+    scan(sources).first
+  end
+
+  # The deprecations in `sources`, and every method they define or document.
+  def self.scan(sources)
+    found = sources.map do |path, source|
       result = Prism.parse(source)
       visitor = DeprecationVisitor.new(path)
       result.value.accept(visitor)
-      visitor.deprecations + visitor.documented(result.comments)
+      documented = visitor.documented(result.comments)
+      [visitor.deprecations + documented, visitor.defined]
     end
+    [found.flat_map(&:first), found.flat_map(&:last)]
   end
 
   # Every `ActiveSupport::Deprecation.new(horizon, ...)` in `sources`, whose horizon each of its
@@ -109,7 +151,14 @@ module DeprecationCheck
       @method = nil
       @deprecations = []
       @scopes = []
+      @singletons = []
       @methods = {}
+      @directives = []
+    end
+
+    # Every method defined, or declared by a `@!method` directive, once `documented` has run.
+    def defined
+      @methods.values + @directives
     end
 
     def visit_module_node(node)
@@ -124,6 +173,7 @@ module DeprecationCheck
     def visit_singleton_class_node(node)
       return super unless node.expression.is_a?(Prism::SelfNode)
 
+      @singletons << [node.location.start_line, node.location.end_line]
       previous = @singleton
       @singleton = true
       super
@@ -176,7 +226,7 @@ module DeprecationCheck
       tag = tag_text(lines)
       return [] unless id && tag
 
-      [Deprecation.new(id:, path: @path, line: first + lines.size, horizons: tag.scan(REMOVAL_VERSION).flatten)]
+      [tagged(id, first + lines.size, tag)]
     end
 
     def tagged_directives(block)
@@ -185,13 +235,28 @@ module DeprecationCheck
         name = line[/\A@!method\s+([\w?!=]+)/, 1]
         next unless name
 
-        body = lines[(index + 1)..].take_while { |following| following.start_with?(" ") }
-        tag = tag_text(body.map(&:lstrip))
-        next unless tag
-
-        Deprecation.new(id: "#{namespace_at(first + index)}##{name}", path: @path, line: first + index,
-                        horizons: tag.scan(REMOVAL_VERSION).flatten)
+        line_number = first + index
+        id = "#{namespace_at(line_number)}#{singleton_at?(line_number) ? '.' : '#'}#{name}"
+        @directives << id
+        tag = tag_text(dedent(lines[(index + 1)..].take_while { |following| following.start_with?(" ") }))
+        tagged(id, line_number, tag) if tag
       end
+    end
+
+    def tagged(id, line, tag)
+      Deprecation.new(id:, path: @path, line:, horizons: tag.scan(REMOVAL_VERSION).flatten,
+                      see: tag[/\A@deprecated\s+\(see\s+([^)\s]+)\)/, 1])
+    end
+
+    # A directive's body without the indentation its lines share, so a tag's own continuation lines
+    # keep theirs.
+    def dedent(lines)
+      indent = lines.reject { |line| line.strip.empty? }.map { |line| line[/\A */].size }.min || 0
+      lines.map { |line| line[indent..] || "" }
+    end
+
+    def singleton_at?(line)
+      @singletons.any? { |first, last| line.between?(first, last) }
     end
 
     # The text of a `@deprecated` tag among `lines`, with the lines that continue it.
@@ -223,31 +288,32 @@ module DeprecationCheck
       end
     end
 
+    # A warning inside a method deprecates that method; `deprecate :name` and `deprecate old: :new`
+    # declare the methods they name, each with the removal version its own message gives; a warning
+    # anywhere else is known by its message.
     def record(node)
       namespace = @namespace.join("::")
-      texts = strings(node)
-      # Joined, since a message split across adjacent literals can split the removal version too.
-      horizons = texts.join.scan(REMOVAL_VERSION).flatten
-      ids(node, namespace, texts).each do |id|
-        @deprecations << Deprecation.new(id:, path: @path, line: node.location.start_line, horizons:)
+      named = @method ? [] : declared(Array(node.arguments&.arguments))
+      if named.empty?
+        texts = strings(node)
+        add(@method ? "#{namespace}#{@method}" : "#{namespace}: #{texts.join}", node, texts)
+      else
+        named.each { |name, value| add("#{namespace}##{name}", node, value ? strings(value) : []) }
       end
     end
 
-    # A warning inside a method deprecates that method; `deprecate :name` and `deprecate old: :new`
-    # declare the methods they name; a warning anywhere else is known by its message.
-    def ids(node, namespace, texts)
-      return ["#{namespace}#{@method}"] if @method
-
-      names = declared_names(Array(node.arguments&.arguments))
-      return names.map { |name| "#{namespace}##{name}" } if names.any?
-
-      ["#{namespace}: #{texts.join}"]
+    # Joined, since a message split across adjacent literals can split the removal version too.
+    def add(id, node, texts)
+      @deprecations << Deprecation.new(id:, path: @path, line: node.location.start_line,
+                                       horizons: texts.join.scan(REMOVAL_VERSION).flatten)
     end
 
-    def declared_names(arguments)
-      keys = arguments.grep(Prism::KeywordHashNode).flat_map(&:elements).grep(Prism::AssocNode).map(&:key)
-      symbols = arguments.grep(Prism::SymbolNode) + keys.grep(Prism::SymbolNode)
-      symbols.map(&:unescaped) - ["deprecator"]
+    # The methods a `deprecate` declaration names, mapped to each one's message or replacement, if given.
+    def declared(arguments)
+      pairs = arguments.grep(Prism::KeywordHashNode).flat_map(&:elements).grep(Prism::AssocNode)
+      keyed = pairs.select { |pair| pair.key.is_a?(Prism::SymbolNode) }.map { |pair| [pair.key.unescaped, pair.value] }
+      positional = arguments.grep(Prism::SymbolNode).map { |symbol| [symbol.unescaped, nil] }
+      (positional + keyed).to_h.except("deprecator")
     end
 
     def strings(node)
