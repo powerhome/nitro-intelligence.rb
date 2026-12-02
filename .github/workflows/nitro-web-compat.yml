@@ -125,8 +125,7 @@ jobs:
             # Bundler::SolveFailure exits with 6 and Bundler::GemNotFound exits with 7.
             6|7)
               echo 'verdict=conflict' >> "$GITHUB_OUTPUT"
-              echo "::error::$CONFLICT_MESSAGE"
-              exit 1
+              echo "::warning::$CONFLICT_MESSAGE"
               ;;
             *)
               echo "::error::$ERROR_MESSAGE"
@@ -155,7 +154,7 @@ jobs:
         run: |
           case "$RESOLVED/$VERDICT/$UNSUPPORTED" in
             success/compatible/) state=success; message='The targeted update resolves for nitro-web.' ;;
-            failure/conflict/) state=failure; message=$CONFLICT_MESSAGE ;;
+            success/conflict/) state=failure; message=$CONFLICT_MESSAGE ;;
             */*/true) state=failure; message=$UNSUPPORTED_MESSAGE ;;
             *) state=error; message=$ERROR_MESSAGE ;;
           esac
