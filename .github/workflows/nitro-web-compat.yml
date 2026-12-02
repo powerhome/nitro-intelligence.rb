@@ -132,7 +132,7 @@ jobs:
           client-id: ${{ vars.NITRO_WEB_COMPAT_REPORTER_CLIENT_ID }}
           private-key: ${{ secrets.NITRO_WEB_COMPAT_REPORTER_PRIVATE_KEY }}
           permission-statuses: write
-      - name: Set the PR commit status
+      - name: Report the compatibility verdict
         env:
           GH_TOKEN: ${{ steps.reporter.outputs.token }}
           RESOLVED: ${{ needs.resolve.result }}
@@ -148,3 +148,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/statuses/$CANDIDATE_SHA" --silent -f context='Installs in nitro-web' \
             -f state="$state" -f description="$message" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ "$state" != success ]]; then
+            printf '::error title=Installs in nitro-web::%s\n' "$message"
+            exit 1
+          fi
