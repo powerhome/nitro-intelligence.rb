@@ -142,7 +142,7 @@ jobs:
           else
             url=$(gh issue create --title "$TITLE" --body "The end-to-end suite against the real inference gateway and Cerebro failed on main, on a $EVENT run: $RUN_URL
 
-          A failure here, with no change to this repository, usually means the gateway or Cerebro changed in a way that breaks this client. Close this issue once it passes again.
+          A failure here, with no change to this repository, usually means the gateway or Cerebro changed in a way that breaks this client. The next run that passes on main closes this issue.
 
           cc @powerhome/metal-men")
             echo "created=$url" >> "$GITHUB_OUTPUT"
@@ -193,3 +193,31 @@ jobs:
           set_option status Backlog
           set_option priority P0
           echo "Put $ISSUE_URL in the project's Backlog at P0"
+
+  # The open failure issue stays open until a run on main passes, and that run closes it, so the issue
+  # always says whether main is broken. It shares the report's concurrency group, so a pass and a
+  # failure never race on the same issue; when one waits behind another, the newer run's result wins.
+  resolve:
+    name: Close the failure issue once main passes
+    needs: gateway
+    if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: e2e-failure-report
+      cancel-in-progress: false
+    permissions:
+      issues: write
+    steps:
+      - name: Close the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The end-to-end suite is failing on main
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq "map(select(.title == env.TITLE)) | first | .number // empty")
+          if [ -n "$number" ]; then
+            gh issue close "$number" --reason completed --comment "It passes again, on a $EVENT run: $RUN_URL"
+          fi
