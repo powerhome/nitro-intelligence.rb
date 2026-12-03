@@ -121,11 +121,13 @@ jobs:
     if: failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Reports run one at a time, so two failing runs, such as the weekday run and a push, cannot both
-    # find no open issue and each open one. GitHub keeps one report waiting and cancels any older one
-    # waiting behind it, which loses only a comment on the issue the running report opens or updates.
+    # find no open issue and each open one. Every report and close waits its turn in the queue rather
+    # than replacing the one waiting before it, since the one replaced could be the newest result, and
+    # the check for a newer result would then leave that result unreported.
     concurrency:
       group: e2e-failure-report
       cancel-in-progress: false
+      queue: max
     permissions:
       actions: read
       issues: write
@@ -144,13 +146,16 @@ jobs:
         run: |
           set -euo pipefail
           # Newer runs are matched by the suite job's name, so a rename must fail here rather than
-          # match nothing and silently stop the check.
-          if [ "$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name == env.SUITE_JOB)] | length')" = 0 ]; then
+          # match nothing and silently stop the check. Each lookup is assigned on its own, so a failed
+          # one stops the job instead of reading as no match.
+          suite_jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name == env.SUITE_JOB)] | length')
+          if [ "$suite_jobs" = 0 ]; then
             echo "::error::This run has no \"$SUITE_JOB\" job; set SUITE_JOB to the suite job's name."
             exit 1
           fi
-          for id in $(gh run list --workflow e2e.yml --branch main --limit 50 --json databaseId,number,event \
-            --jq 'map(select(.number > (env.RUN_NUMBER | tonumber) and .event != "pull_request")) | .[].databaseId'); do
+          newer=$(gh run list --workflow e2e.yml --branch main --limit 50 --json databaseId,number,event \
+            --jq 'map(select(.number > (env.RUN_NUMBER | tonumber) and .event != "pull_request")) | .[].databaseId')
+          for id in $newer; do
             conclusion=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
               --jq '.jobs[] | select(.name == env.SUITE_JOB) | .conclusion // empty')
             if [ "$conclusion" = success ] || [ "$conclusion" = failure ]; then
@@ -255,6 +260,7 @@ jobs:
     concurrency:
       group: e2e-failure-report
       cancel-in-progress: false
+      queue: max
     permissions:
       actions: read
       issues: write
@@ -270,13 +276,16 @@ jobs:
         run: |
           set -euo pipefail
           # Newer runs are matched by the suite job's name, so a rename must fail here rather than
-          # match nothing and silently stop the check.
-          if [ "$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name == env.SUITE_JOB)] | length')" = 0 ]; then
+          # match nothing and silently stop the check. Each lookup is assigned on its own, so a failed
+          # one stops the job instead of reading as no match.
+          suite_jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name == env.SUITE_JOB)] | length')
+          if [ "$suite_jobs" = 0 ]; then
             echo "::error::This run has no \"$SUITE_JOB\" job; set SUITE_JOB to the suite job's name."
             exit 1
           fi
-          for id in $(gh run list --workflow e2e.yml --branch main --limit 50 --json databaseId,number,event \
-            --jq 'map(select(.number > (env.RUN_NUMBER | tonumber) and .event != "pull_request")) | .[].databaseId'); do
+          newer=$(gh run list --workflow e2e.yml --branch main --limit 50 --json databaseId,number,event \
+            --jq 'map(select(.number > (env.RUN_NUMBER | tonumber) and .event != "pull_request")) | .[].databaseId')
+          for id in $newer; do
             conclusion=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
               --jq '.jobs[] | select(.name == env.SUITE_JOB) | .conclusion // empty')
             if [ "$conclusion" = success ] || [ "$conclusion" = failure ]; then
