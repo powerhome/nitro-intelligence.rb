@@ -2,6 +2,7 @@ require "json"
 require "net/http"
 require "uri"
 require "nitro_intelligence/deprecator"
+require "nitro_intelligence/escalation"
 require "nitro_intelligence/pending_review"
 require "nitro_intelligence/run_result"
 
@@ -33,8 +34,9 @@ module NitroIntelligence
     NOT_INTERRUPTED_REFUSAL = "thread is not in interrupted state".freeze
 
     # @api private
-    # Assistants answers with a conflict when `ifExists: "raise"` is sent for a thread that already exists.
-    THREAD_CONFLICT_CODE = 409
+    # What Assistants answers with when `ifExists: "raise"` is sent for a thread that already exists, and
+    # when it refuses a run or an escalation's resolution, its `details.code` saying why.
+    CONFLICT_CODE = 409
 
     # @api private
     # Where a `/runs/wait` response says which run it waited on.
@@ -79,6 +81,7 @@ module NitroIntelligence
     #   before it seed a new thread
     # @param context [Hash] the run's context, such as the variables its prompt needs
     # @return [RunResult]
+    # @raise [ThreadEscalatedError] when the thread is escalated to a person
     # @raise [RunError] when `messages` is empty, Assistants rejects the run, or the run fails
     # @raise [ThreadInitializationError] when a new thread cannot be created or seeded
     def run(thread_id:, assistant_id:, messages:, context: {})
@@ -94,14 +97,15 @@ module NitroIntelligence
     # The run's reply, or nil when it paused for review or ended without one.
     #
     # @deprecated Use {#run}`(...).reply`, which also says why there is no reply, and how the
-    #   platform delivered the one there is. Removed in 5.0.
+    #   platform delivered the one there is. Removed in the next major release.
     # @param (see #run)
     # @return [String, nil]
     # @raise (see #run)
     def await_run(thread_id:, assistant_id:, messages:, context: {})
       NitroIntelligence.deprecator.warn(
-        "#await_run is deprecated and is removed in 5.0; use #run(...).reply, and read #run's " \
-        "interrupted? and review for a run paused for review"
+        "#await_run is deprecated and is removed in " \
+        "#{NitroIntelligence.deprecator.deprecation_horizon}; use #run(...).reply, " \
+        "and read #run's interrupted? and review for a run paused for review"
       )
       run(thread_id:, assistant_id:, messages:, context:).reply
     end
@@ -133,13 +137,14 @@ module NitroIntelligence
     # in the platform's shape; it goes when the VCA moves onto the platform.
     #
     # @deprecated A reviewer decides only the calls the interrupt holds, which {#under_review}
-    #   reports. Removed in 5.0.
+    #   reports. Removed in the next major release.
     # @param thread_id [String]
     # @return [Array<Hash>] each with `previous_message_id`, `id`, `name` and `args`
     # @raise [ThreadResumptionError] when the state cannot be read
     def tool_calls_pending_review(thread_id:)
       NitroIntelligence.deprecator.warn(
-        "#tool_calls_pending_review is deprecated and is removed in 5.0; use " \
+        "#tool_calls_pending_review is deprecated and is removed in " \
+        "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
         "#under_review(thread_id:)&.tool_calls for the tool calls awaiting a reviewer's decision"
       )
       thread_state = get_thread_state(thread_id:)
@@ -172,14 +177,15 @@ module NitroIntelligence
     # the plain read.
     #
     # @deprecated Use {#under_review}`(thread_id:)&.tool_calls.to_a`, which reports a pause on the
-    #   reply as well. Removed in 5.0.
+    #   reply as well. Removed in the next major release.
     # @param thread_id [String]
     # @return [Array<Hash>] each with `previous_message_id`, `id`, `name`, `args` and
     #   `allowed_decisions`
     # @raise [ThreadResumptionError] when the state cannot be read
     def tool_calls_under_review(thread_id:)
       NitroIntelligence.deprecator.warn(
-        "#tool_calls_under_review is deprecated and is removed in 5.0; use " \
+        "#tool_calls_under_review is deprecated and is removed in " \
+        "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
         "#under_review(thread_id:)&.tool_calls.to_a"
       )
       PendingReview.from_thread_state(get_thread_state(thread_id:))&.tool_calls || []
@@ -268,7 +274,7 @@ module NitroIntelligence
     # ThreadResumptionError carrying the response body, which nitro-web parses. Returns nil.
     #
     # @deprecated Use {#review}`(tool_calls:, reviewer_id:, interrupt_id:)`, which requires the
-    #   reviewer and returns the resumed run. Removed in 5.0.
+    #   reviewer and returns the resumed run. Removed in the next major release.
     # @param thread_id [String]
     # @param assistant_id [String]
     # @param tool_calls [Hash, Array<Hash>] the reviews
@@ -281,7 +287,8 @@ module NitroIntelligence
     #   the pause allows, or the resume fails
     def review_tool_calls(thread_id:, assistant_id:, tool_calls:, context: {}, reviewer_id: nil, reviewed_at: nil)
       NitroIntelligence.deprecator.warn(
-        "#review_tool_calls is deprecated and is removed in 5.0; use " \
+        "#review_tool_calls is deprecated and is removed in " \
+        "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
         "#review(tool_calls:, reviewer_id:, interrupt_id:), which returns the resumed run's RunResult"
       )
       thread = get_thread(thread_id:)
@@ -419,7 +426,7 @@ module NitroIntelligence
     end
 
     def thread_already_exists?(response)
-      response.code.to_i == THREAD_CONFLICT_CODE
+      response.code.to_i == CONFLICT_CODE
     end
 
     def trigger_run(thread_id:, assistant_id:, last_message:, context: {})
@@ -433,6 +440,7 @@ module NitroIntelligence
     # `Content-Location` (`/threads/{thread_id}/runs/{run_id}`); nil without one.
     def wait_for_run(thread_id:, body:, error:)
       response = post(path: "/threads/#{thread_id}/runs/wait", body:)
+      refused!(response, ThreadEscalatedError, THREAD_ESCALATED) if error <= RunError
       run = parse!(response, error)
       raise_run_error!(run, error)
 
@@ -444,6 +452,8 @@ module NitroIntelligence
       return if failure.blank?
 
       detail = failure.is_a?(Hash) ? [failure["error"], failure["message"]].compact.join(": ") : failure.to_s
+      escalated_failure!(failure, detail) if error <= RunError
+
       raise error, detail
     end
 
@@ -563,3 +573,5 @@ module NitroIntelligence
     end
   end
 end
+
+require "nitro_intelligence/assistants/escalations"
