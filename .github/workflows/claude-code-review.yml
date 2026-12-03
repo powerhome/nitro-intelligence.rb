@@ -91,3 +91,36 @@ jobs:
 
             If all of that holds, do nothing. Otherwise post one comment with `gh pr comment` that says what to change and gives the corrected title or lines. Don't repeat a comment you've already made on this PR that still applies, and don't comment on anything else.
           claude_args: '--allowed-tools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*)"'
+
+  # Renovate PRs list what changed upstream but not what that means here. This reads the release
+  # notes of every version the PR skips over and comments on the items that touch how this
+  # repository uses the dependency, so the reviewer doesn't have to read every changelog.
+  changelog-review:
+    if: >-
+      github.event.action != 'edited' && github.event.pull_request.user.login == 'renovate[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Point out relevant changelog items
+        uses: anthropics/claude-code-action@d535f5172dec02b204866b393d6b20b9b2aaf98d # v1.0.266
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allowed_bots: "renovate[bot],dependabot[bot],Copilot,copilot-swe-agent[bot]"
+          prompt: |
+            Renovate opened ${{ github.repository }} pull request #${{ github.event.pull_request.number }} to update dependencies. Point out the items in those updates' changelogs that matter to this repository, so the reviewer doesn't have to read them all.
+
+            1. Read the PR with `gh pr view` and `gh pr diff` to see which packages move from which version to which. Renovate's description often includes release notes; where it doesn't, or they're truncated, read them from the package's GitHub releases with `gh release list` and `gh release view --repo`, or from its changelog or release notes page with WebFetch. Cover every release after the old version up to and including the new one, not just the newest.
+            2. Read AGENTS.md, then search this repository for how it uses each package: what it imports, calls, configures, pins or deploys, and which features and options it relies on.
+            3. Pick out the changelog items that affect that usage: breaking changes, deprecations, changed defaults, removed or renamed options, security fixes, fixes for bugs this repository works around or could hit, new features that could replace code or a workaround here, and required migration steps. Leave out items about parts of the package this repository doesn't use.
+
+            Post one comment with `gh pr comment`. For each relevant item, quote or link it, name the file in this repository it touches, and say what, if anything, to do about it, most important first. If nothing is relevant, say so in one line, naming the versions you read. Say which versions' release notes you couldn't find. Read the PR's comments first: don't repeat a comment you've already made that still applies, and when Renovate has since moved the PR to a newer version, cover only the releases your earlier comment didn't.
+          claude_args: '--allowed-tools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh release list:*),Bash(gh release view:*),WebFetch"'
