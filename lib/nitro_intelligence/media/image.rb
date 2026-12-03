@@ -33,7 +33,7 @@ module NitroIntelligence
 
       image = MiniMagick::Image.read(StringIO.new(file))
 
-      @mime_type = image.mime_type
+      @mime_type = "image/#{image.type.downcase}"
       @height = image.height
       @width = image.width
 

@@ -17,10 +17,20 @@ Gem::Specification.new do |s|
 
   s.required_ruby_version = ">= 3.3"
 
-  s.add_dependency "activesupport", "~> 7.1"
+  # Configuration uses ActiveSupport::Configurable, slated for removal in Rails 8.2.
+  s.add_dependency "activesupport", ">= 7.1", "< 8.2"
+  # MiniMagick 4 requires benchmark at load time. Ruby 4 needs it in the bundle.
+  s.add_dependency "benchmark", "0.5.0"
+  # Active Support 7.1 through 8.0 pass quirks_mode to JSON.generate. JSON 3 rejects it.
+  s.add_dependency "json", "< 3"
   s.add_dependency "langfuse-rb", "0.7.0"
-  s.add_dependency "mini_magick", "~> 4.10"
-  s.add_dependency "openai", "~> 1.0"
+  s.add_dependency "mini_magick", ">= 4.10", "< 6"
+  # 0.86 is the earliest version exposing `last_response` - the HTTP metadata the
+  # gateway reports cost in - on every response, the binary ones text-to-speech
+  # returns included. On anything older the cost is silently never recorded.
+  # Both 0.x and 1.x are allowed, so each application moves to openai 1.x when it
+  # chooses; CI runs the suite at the floor as well as at the locked version.
+  s.add_dependency "openai", ">= 0.86", "< 2"
   # BatchSpanProcessor overrides private SDK internals verified on 1.10.0-1.13.1.
   # Recheck those internals and the flush specs before raising this ceiling.
   s.add_dependency "opentelemetry-sdk", ">= 1.10", "< 1.14"

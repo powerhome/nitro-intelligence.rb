@@ -1,0 +1,37 @@
+# The gemspec allows openai-ruby from 0.86 to 1.x, so each application moves to 1.x when it
+# chooses, while the main run (nitro_intelligence.yml) tests only the locked version. This runs the
+# suite at the floor too, so a change that needs something newer fails here rather than in an
+# application still on 0.x. Its lockfile is Gemfile.lock with only openai changed.
+
+name: openai floor
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  spec:
+    name: Specs on the lowest openai allowed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BUNDLE_GEMFILE: gemfiles/openai_floor.gemfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+        with:
+          ruby-version: "3.4.13"
+
+      - name: Lock openai at the floor
+        run: |
+          cp Gemfile.lock gemfiles/openai_floor.gemfile.lock
+          bundle lock --conservative --update openai
+
+      - run: bundle install
+
+      - run: bundle exec rspec
