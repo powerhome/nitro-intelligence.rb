@@ -10,12 +10,19 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     { aspect_ratio: "1:1", resolution: "512", **trace_parameters }
   end
 
-  # Asks for an image, recording the media uploads it starts. The model sometimes answers in text
-  # alone, which says nothing about the client, so a request that returns no image is made once more,
-  # under a trace of its own, before the example fails on it.
-  def generate(&)
-    result, uploads = media_uploads(&)
-    return [result, uploads] if result.generated_image
+  # The model sometimes returns only text, and the Fal fallback sometimes rejects a valid edit.
+  # Both share one retry, under a fresh trace with its own media uploads.
+  def generate(retry_rejected_edit: false, &)
+    begin
+      result, uploads = media_uploads(&)
+      return [result, uploads] if result.generated_image
+
+      warn "Image request returned no image (trace #{trace_id}). Retrying once."
+    rescue OpenAI::Errors::UnprocessableEntityError
+      raise unless retry_rejected_edit
+
+      warn "Image edit returned HTTP 422 (trace #{trace_id}). Retrying once."
+    end
 
     retrace
     media_uploads(&)
@@ -27,7 +34,7 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     image = result.generated_image
     masked = CerebroReader.parse(generation["output"]) == "[masked]"
     said = " The generation recorded: #{generation['output']}" unless masked
-    expect(image).not_to be_nil, "The model returned no image, twice.#{said}"
+    expect(image).not_to be_nil, "The retry returned no image.#{said}"
     return unless image
 
     expect(image.mime_type).to start_with("image/")
@@ -91,7 +98,7 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     reference = drawn_image("circle 128,128 128,48", fill: "blue")
     message = "Repaint the square in the first image the color of the circle in the second."
 
-    result, uploads = generate do
+    result, uploads = generate(retry_rejected_edit: true) do
       client.generate_image(
         message:,
         target_image: target, reference_images: [reference], parameters: { resolution: "512", **trace_parameters }
