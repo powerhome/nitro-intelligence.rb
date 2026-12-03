@@ -4,5 +4,6 @@
     "local>powerhome/renovate-config",
     "github>powerhome/renovate-config:publication-age-actions",
     ":semanticCommits"
-  ]
+  ],
+  "rebaseWhen": "conflicted"
 }

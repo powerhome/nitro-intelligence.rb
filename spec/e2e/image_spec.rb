@@ -55,15 +55,32 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     expect(cerebro.media(references.first)).to eq(result.generated_image&.byte_string&.b) if references.one?
   end
 
-  it "returns a generated image, and records it with the image uploaded to Cerebro" do
+  # A prompt managed in Cerebro, so the one generation this example pays for also shows the prompt
+  # applied as the system message and linked to its version.
+  let(:fixture) do
+    cerebro.prompt_fixture(
+      "nitro-intelligence.rb e2e image",
+      { type: "text", prompt: "Draw on a {{background}} background.", config: {}, labels: ["production"] }
+    )
+  end
+
+  it "draws with a Cerebro prompt as the system message, and records it with the image uploaded to Cerebro" do
+    prompt_name = fixture.name
     result, uploads = generate do
-      client.generate_image(message: "A plain red square on a white background.", parameters: image_parameters)
+      client.generate_image(
+        message: "A plain red square.",
+        parameters: { prompt_name:, prompt_variables: { background: "white" }, **image_parameters }
+      )
     end
 
     generation = recorded_request("image-generation")
     expect_image_generation(generation, result)
+    expect(generation).to include("promptName" => prompt_name, "promptVersion" => fixture.versions.first)
     expect(CerebroReader.parse(generation["input"])).to eq(
-      [{ "role" => "user", "content" => [{ "type" => "text", "text" => "A plain red square on a white background." }] }]
+      [
+        { "role" => "system", "content" => "Draw on a white background." },
+        { "role" => "user", "content" => [{ "type" => "text", "text" => "A plain red square." }] },
+      ]
     )
     expect_uploaded_output(generation, result)
     expect(uploads).to contain_exactly(include("observationId" => generation["id"], "field" => "output"))
@@ -88,32 +105,6 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     expect_uploaded_output(generation, result)
     expect(uploads.pluck("field")).to contain_exactly("input", "input", "output")
     expect(uploads.pluck("observationId")).to all(eq(generation["id"]))
-  end
-
-  context "with a text prompt managed in Cerebro" do
-    let!(:fixture) do
-      cerebro.prompt_fixture(
-        "nitro-intelligence.rb e2e image",
-        { type: "text", prompt: "Draw on a {{background}} background.", config: {}, labels: ["production"] }
-      )
-    end
-    let(:prompt_name) { fixture.name }
-
-    it "draws with the prompt as the system message, and links the generation to its version" do
-      result, = generate do
-        client.generate_image(
-          message: "A plain red square.",
-          parameters: { prompt_name:, prompt_variables: { background: "white" }, **image_parameters }
-        )
-      end
-
-      generation = recorded_request("image-generation")
-      expect_image_generation(generation, result)
-      expect(generation).to include("promptName" => prompt_name, "promptVersion" => fixture.versions.first)
-      expect(CerebroReader.parse(generation["input"]).first).to eq(
-        "role" => "system", "content" => "Draw on a white background."
-      )
-    end
   end
 
   context "with a project that masks content" do
