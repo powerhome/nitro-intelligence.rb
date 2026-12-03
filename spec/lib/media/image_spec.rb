@@ -10,7 +10,7 @@ RSpec.describe NitroIntelligence::Image do
   let(:mock_image) do
     instance_double(
       MiniMagick::Image,
-      mime_type: "image/png",
+      type: "PNG",
       height: 1080,
       width: 1920
     )
