@@ -89,10 +89,11 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
   it "edits a target image after a reference image, and records all three uploaded to Cerebro" do
     target = drawn_image("rectangle 64,64 192,192", fill: "red")
     reference = drawn_image("circle 128,128 128,48", fill: "blue")
+    message = "Repaint the square in the first image the color of the circle in the second."
 
     result, uploads = generate do
       client.generate_image(
-        message: "Repaint the square in the first image the color of the circle in the second.",
+        message:,
         target_image: target, reference_images: [reference], parameters: { resolution: "512", **trace_parameters }
       )
     end
@@ -102,6 +103,10 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     # The target and reference images are uploaded too, and the input refers to them in its order.
     expect(generation["input"].scan(media_reference).map { cerebro.media(_1) }).to eq([target.b, reference.b])
     expect(generation["input"]).not_to include("base64,")
+    # With no prompt managed in Cerebro, the input is the caller's message alone, with no system message.
+    input = CerebroReader.parse(generation["input"])
+    expect(input.pluck("role")).to eq(["user"])
+    expect(input.first["content"]).to include({ "type" => "text", "text" => message })
     expect_uploaded_output(generation, result)
     expect(uploads.pluck("field")).to contain_exactly("input", "input", "output")
     expect(uploads.pluck("observationId")).to all(eq(generation["id"]))
