@@ -6,7 +6,7 @@ PATH
       benchmark (= 0.5.0)
       json (< 3)
       langfuse-rb (= 0.7.0)
-      mini_magick (~> 4.10)
+      mini_magick (>= 4.10, < 6)
       openai (>= 0.86, < 2)
       opentelemetry-sdk (>= 1.10, < 1.14)
 
@@ -96,7 +96,8 @@ GEM
       xml-simple (~> 1.1.9)
     lint_roller (1.1.0)
     logger (1.7.0)
-    mini_magick (4.13.2)
+    mini_magick (5.4.0)
+      logger
     minitest (6.1.0)
       drb (~> 2.0)
       prism (>= 1.5, < 3)
