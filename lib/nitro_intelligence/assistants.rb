@@ -100,7 +100,8 @@ module NitroIntelligence
     # @raise (see #run)
     def await_run(thread_id:, assistant_id:, messages:, context: {})
       NitroIntelligence.deprecator.warn(
-        "#await_run is deprecated and is removed in the next major release; use #run(...).reply, " \
+        "#await_run is deprecated and is removed in " \
+        "#{NitroIntelligence.deprecator.deprecation_horizon}; use #run(...).reply, " \
         "and read #run's interrupted? and review for a run paused for review"
       )
       run(thread_id:, assistant_id:, messages:, context:).reply
@@ -139,7 +140,8 @@ module NitroIntelligence
     # @raise [ThreadResumptionError] when the state cannot be read
     def tool_calls_pending_review(thread_id:)
       NitroIntelligence.deprecator.warn(
-        "#tool_calls_pending_review is deprecated and is removed in the next major release; use " \
+        "#tool_calls_pending_review is deprecated and is removed in " \
+        "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
         "#under_review(thread_id:)&.tool_calls for the tool calls awaiting a reviewer's decision"
       )
       thread_state = get_thread_state(thread_id:)
@@ -179,7 +181,8 @@ module NitroIntelligence
     # @raise [ThreadResumptionError] when the state cannot be read
     def tool_calls_under_review(thread_id:)
       NitroIntelligence.deprecator.warn(
-        "#tool_calls_under_review is deprecated and is removed in the next major release; use " \
+        "#tool_calls_under_review is deprecated and is removed in " \
+        "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
         "#under_review(thread_id:)&.tool_calls.to_a"
       )
       PendingReview.from_thread_state(get_thread_state(thread_id:))&.tool_calls || []
@@ -281,7 +284,8 @@ module NitroIntelligence
     #   the pause allows, or the resume fails
     def review_tool_calls(thread_id:, assistant_id:, tool_calls:, context: {}, reviewer_id: nil, reviewed_at: nil)
       NitroIntelligence.deprecator.warn(
-        "#review_tool_calls is deprecated and is removed in the next major release; use " \
+        "#review_tool_calls is deprecated and is removed in " \
+        "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
         "#review(tool_calls:, reviewer_id:, interrupt_id:), which returns the resumed run's RunResult"
       )
       thread = get_thread(thread_id:)

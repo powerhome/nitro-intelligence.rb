@@ -3,10 +3,24 @@ require "timeout"
 
 RSpec.describe NitroIntelligence do
   describe ".deprecator" do
-    it "gives the next major release as the horizon, without a version" do
-      message = described_class.deprecator.send(:deprecated_method_warning, :legacy)
+    around do |example|
+      original = described_class.instance_variable_get(:@deprecator)
+      described_class.instance_variable_set(:@deprecator, nil)
+      example.run
+    ensure
+      described_class.instance_variable_set(:@deprecator, original)
+    end
 
-      expect(message).to eq("legacy is deprecated and will be removed from nitro_intelligence in the next major release")
+    it "gives the major after the gem's own version as the horizon" do
+      stub_const("NitroIntelligence::VERSION", "4.4.0")
+
+      expect(described_class.deprecator.deprecation_horizon).to eq("5.0")
+    end
+
+    it "moves the horizon on when a major release ships" do
+      stub_const("NitroIntelligence::VERSION", "5.0.0")
+
+      expect(described_class.deprecator.deprecation_horizon).to eq("6.0")
     end
   end
 
