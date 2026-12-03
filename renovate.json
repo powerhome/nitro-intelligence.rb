@@ -4,5 +4,13 @@
     "local>powerhome/renovate-config",
     "github>powerhome/renovate-config:publication-age-actions",
     ":semanticCommits"
+  ],
+  "packageRules": [
+    {
+      "description": "Active Support 7.1 through 8.0 passes quirks_mode to JSON.generate, which json 3 rejects.",
+      "matchDatasources": ["rubygems"],
+      "matchPackageNames": ["json"],
+      "allowedVersions": "< 3"
+    }
   ]
 }
