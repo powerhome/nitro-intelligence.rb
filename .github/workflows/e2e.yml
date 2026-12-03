@@ -85,7 +85,7 @@ jobs:
 
       - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
         with:
-          ruby-version: "3.3.14"
+          ruby-version: "3.4.13"
           bundler-cache: true
 
       # Tells a runner that cannot reach the gateway apart from a failing spec. The gateway is served
