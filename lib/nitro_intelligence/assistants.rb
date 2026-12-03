@@ -299,18 +299,10 @@ module NitroIntelligence
       nil
     end
 
-    # ContactCenter::VirtualConfirmationAgent::Client in nitro-web subclasses this to speak the
-    # VCA's own review protocol, and its override reaches `get_thread`, `interrupted?`,
-    # `get_thread_state` and `resume_run` below. Renaming any of the four breaks that override --
-    # loudly, in nitro-web's suite at bump time rather than in anything here. The subclass goes when
-    # the VCA moves onto this platform, and this note with it.
-    #
-    # The four are private to callers and public to subclasses, so they are documented as protected.
   private
 
-    # Reads a thread. For subclasses.
+    # Reads a thread.
     #
-    # @!visibility protected
     # @param thread_id [String]
     # @return [Hash] the `GET /threads/{id}` response
     # @raise [ThreadResumptionError] when the thread cannot be read. The message is the response body.
@@ -318,43 +310,25 @@ module NitroIntelligence
       parse!(get(path: "/threads/#{thread_id}"), ThreadResumptionError)
     end
 
-    # Whether a thread, as {#get_thread} reads it, is paused. For subclasses.
+    # Whether a thread, as #get_thread reads it, is paused.
     #
-    # @!visibility protected
     # @param thread [Hash]
     # @return [Boolean]
     def interrupted?(thread)
       thread["status"] == "interrupted"
     end
 
-    # Reads a thread's state. For subclasses.
+    # Reads a thread's state.
     #
     # The review flows have always raised ThreadResumptionError when a state read fails, and consumers
     # rescue it as such. A plain read resumes nothing, so #thread_state asks for ThreadStateError.
     #
-    # @!visibility protected
     # @param thread_id [String]
     # @param error [Class<StandardError>] what to raise when the state cannot be read
     # @return [Hash] the `GET /threads/{id}/state` response
     # @raise [StandardError] `error`, with the response body as its message
     def get_thread_state(thread_id:, error: ThreadResumptionError)
       parse!(get(path: "/threads/#{thread_id}/state"), error)
-    end
-
-    # Resumes a paused thread with `resume` as its `command.resume`, sent as given, and waits for the
-    # run. For subclasses that build their own resume.
-    #
-    # @!visibility protected
-    # @param thread_id [String]
-    # @param assistant_id [String]
-    # @param resume [Hash, Array] the `command.resume`
-    # @param context [Hash]
-    # @return [Hash] the `/runs/wait` response
-    # @raise [ThreadResumptionError] when Assistants refuses the resume, with the response body as its
-    #   message, or the resumed run fails
-    def resume_run(thread_id:, assistant_id:, resume:, context:)
-      wait_for_run(thread_id:, body: { assistant_id:, command: { resume: }, context: }, error: ThreadResumptionError)
-        .first
     end
 
     # Assistants accepts `initial_state` on thread creation but never applies it, so a brand new thread is
