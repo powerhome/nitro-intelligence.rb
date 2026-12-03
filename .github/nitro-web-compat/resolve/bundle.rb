@@ -18,11 +18,23 @@ module SyntheticBundle
     File.write("stubs/#{index}.gemspec", (lines << "end").join("\n"))
   end
 
+  def self.candidate_dependency(dependency, pinned)
+    return pinned if dependency.requirement.exact?
+
+    requirements = dependency.requirement.requirements.filter_map do |operator, version|
+      next if ["<", "<="].include?(operator)
+
+      operator = ">=" if operator == "~>"
+      "#{operator} #{version}"
+    end
+    Gem::Dependency.new(dependency.name, *requirements)
+  end
+
   def self.write_stubs(local, candidate, pinned)
     Dir.mkdir("stubs")
     local.each_with_index do |spec, index|
       spec.dependencies.map! do |dep|
-        dep.name == candidate.name && dep.requirement.exact? ? pinned : dep
+        dep.name == candidate.name ? candidate_dependency(dep, pinned) : dep
       end
       write_stub(index, spec.name == candidate.name ? candidate : spec)
     end
@@ -50,7 +62,7 @@ module SyntheticBundle
     # Bundler keeps platform-excluded roots in DEPENDENCIES even when they have no locked spec.
     roots = lock.dependencies.slice(*lock.specs.map(&:name))
     root = roots[name]
-    roots[name] = pinned if root.nil? || root.requirement.exact?
+    roots[name] = root ? candidate_dependency(root, pinned) : pinned
     write_gemfile(roots, local.map(&:name), registry)
   end
 end
