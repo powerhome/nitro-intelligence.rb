@@ -1,6 +1,7 @@
 module NitroIntelligence
   module Observability
-    # Coordinates flush with the existing export worker instead of exporting a separate
+    # Langfuse's span processor, which enriches, filters and batches spans, with a flush
+    # coordinated with the existing export worker instead of exporting a separate
     # queue snapshot. OpenTelemetry Ruby 1.13.1's force_flush misses in-flight batches
     # and waits for export locks without a deadline. Keep its queue, exporter and metrics;
     # wake its worker and wait for the work captured at the call's start with a deadline.
@@ -8,10 +9,10 @@ module NitroIntelligence
     # the worker's export also finishes that batch's delivery attempt.
     #
     # Upstream fix requested in https://github.com/open-telemetry/opentelemetry-ruby/issues/2497;
-    # once it ships, this subclass can be replaced by the SDK's own force_flush.
+    # once it ships, these flush overrides can give way to the SDK's own force_flush.
     #
     # @api private
-    class BatchSpanProcessor < OpenTelemetry::SDK::Trace::Export::BatchSpanProcessor
+    class BatchSpanProcessor < Langfuse::SpanProcessor
       # Each call captures a prefix of the FIFO queue and the current export, if any.
       # Counts shrink on dequeue or overflow; later spans never extend a call's work.
       #
@@ -26,6 +27,13 @@ module NitroIntelligence
       # Public flush calls must never take that path, which ignores in-flight batches.
       alias flush_at_shutdown force_flush
       private :flush_at_shutdown
+
+      # Langfuse::SpanProcessor sets the SDK's other options itself; start_thread_on_boot
+      # is kept so a processor can be built without its export worker.
+      def initialize(config:, exporter:, metrics_reporter: nil, start_thread_on_boot: true)
+        @start_thread_on_boot = start_thread_on_boot
+        super(config:, exporter:, metrics_reporter:)
+      end
 
       def force_flush(timeout: nil)
         start_time = OpenTelemetry::Common::Utilities.timeout_timestamp
@@ -190,6 +198,8 @@ module NitroIntelligence
       def reset_on_fork(restart_thread: true)
         return if @pid == Process.pid
 
+        # The SDK's constructor makes the first call, before any pid is recorded.
+        restart_thread = false if @pid.nil? && !@start_thread_on_boot
         @flush_condition = ConditionVariable.new
         @flush_waiters = Set.new.compare_by_identity
         @exporting = false
