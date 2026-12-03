@@ -40,6 +40,7 @@ jobs:
   candidate:
     needs: pending
     runs-on: ubuntu-latest
+    continue-on-error: true
     timeout-minutes: 5
     permissions:
       contents: read
@@ -78,6 +79,7 @@ jobs:
     needs: candidate
     if: needs.candidate.outputs.metadata
     runs-on: ubuntu-latest
+    continue-on-error: true
     timeout-minutes: 20
     permissions:
       contents: read
@@ -149,14 +151,14 @@ jobs:
       - name: Report the compatibility verdict
         env:
           GH_TOKEN: ${{ steps.reporter.outputs.token }}
-          RESOLVED: ${{ needs.resolve.result }}
           VERDICT: ${{ needs.resolve.outputs.verdict }}
           UNSUPPORTED: ${{ needs.candidate.outputs.unsupported }}
         run: |
-          case "$RESOLVED/$VERDICT/$UNSUPPORTED" in
-            success/compatible/) state=success; message='The targeted update resolves for nitro-web.' ;;
-            failure/conflict/) state=failure; message=$CONFLICT_MESSAGE ;;
-            */*/true) state=failure; message=$UNSUPPORTED_MESSAGE ;;
+          # A tolerated job failure can appear as success in needs. Use the explicit outputs.
+          case "$VERDICT/$UNSUPPORTED" in
+            compatible/) state=success; message='The targeted update resolves for nitro-web.' ;;
+            conflict/) state=failure; message=$CONFLICT_MESSAGE ;;
+            /true) state=failure; message=$UNSUPPORTED_MESSAGE ;;
             *) state=error; message=$ERROR_MESSAGE ;;
           esac
           gh api "repos/$GITHUB_REPOSITORY/statuses/$CANDIDATE_SHA" --silent -f context='Installs in nitro-web' \
