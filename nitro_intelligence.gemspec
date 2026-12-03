@@ -20,7 +20,7 @@ Gem::Specification.new do |s|
   # Configuration uses ActiveSupport::Configurable, slated for removal in Rails 8.2.
   s.add_dependency "activesupport", ">= 7.1", "< 8.2"
   # MiniMagick 4 requires benchmark at load time. Ruby 4 needs it in the bundle.
-  s.add_dependency "benchmark"
+  s.add_dependency "benchmark", "0.5.0"
   # Active Support 7.1 through 8.0 pass quirks_mode to JSON.generate. JSON 3 rejects it.
   s.add_dependency "json", "< 3"
   s.add_dependency "langfuse-rb", "0.7.0"
