@@ -116,8 +116,8 @@ module NitroIntelligence
       last_ai_message_index && messages[last_ai_message_index]
     end
 
-    # The message the reviewer needs to read to judge the call, as #tool_calls_pending_review
-    # reports it: the one immediately before the tool-call attempt.
+    # The message the reviewer needs to read to judge the call: the one immediately before the
+    # tool-call attempt.
     def previous_message_id
       return nil if last_ai_message_index.nil? || last_ai_message_index.zero?
 

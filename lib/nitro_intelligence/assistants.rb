@@ -126,47 +126,13 @@ module NitroIntelligence
       messages_in(thread_state(thread_id:))
     end
 
-    # Every tool call in the thread that has no result yet, whether or not it is held for review,
-    # with the id of the message before it.
-    #
-    # nitro-web's VirtualConfirmationAgent::Client still reads this, since the VCA's interrupt is not
-    # in the platform's shape; it goes when the VCA moves onto the platform.
-    #
-    # @deprecated A reviewer decides only the calls the interrupt holds, which {#under_review}
-    #   reports. Removed in 5.0.
-    # @param thread_id [String]
-    # @return [Array<Hash>] each with `previous_message_id`, `id`, `name` and `args`
-    # @raise [ThreadResumptionError] when the state cannot be read
-    def tool_calls_pending_review(thread_id:)
-      NitroIntelligence.deprecator.warn(
-        "#tool_calls_pending_review is deprecated and is removed in 5.0; use " \
-        "#under_review(thread_id:)&.tool_calls for the tool calls awaiting a reviewer's decision"
-      )
-      thread_state = get_thread_state(thread_id:)
-      messages = messages_in(thread_state)
-      reviewed_tool_call_ids = tool_messages(messages).map { |message| message["tool_call_id"] }
-
-      messages.each_with_index.flat_map do |message, index|
-        next [] unless message["type"] == "ai"
-
-        pending_tool_calls(message, reviewed_tool_call_ids).map do |tool_call|
-          {
-            "previous_message_id" => index.zero? ? nil : messages[index - 1]&.dig("id"),
-            "id" => tool_call["id"],
-            "name" => tool_call["name"],
-            "args" => tool_call["args"] || {},
-          }
-        end
-      end
-    end
-
     # The tool calls the thread's interrupt is holding, in the order the platform wants decisions
     # for them, each with the `allowed_decisions` a reviewer may take on it. Empty when the thread
     # is not waiting on a review.
     #
     # A tool the assistant is not configured to interrupt on runs without review, so an AI message
-    # can mix calls under review with calls that are only waiting to be executed. This reports the
-    # former; #tool_calls_pending_review reports both.
+    # can mix calls under review with calls that are only waiting to be executed. This reports only
+    # the former.
     #
     # Raises ThreadResumptionError when the state cannot be read, as it always has; #under_review is
     # the plain read.
@@ -507,16 +473,6 @@ module NitroIntelligence
 
     def messages_in(thread_state)
       Array(thread_state.dig("values", "messages"))
-    end
-
-    def tool_messages(messages)
-      messages.select { |message| message["type"] == "tool" }
-    end
-
-    def pending_tool_calls(message, reviewed_tool_call_ids)
-      Array(message["tool_calls"]).reject do |tool_call|
-        reviewed_tool_call_ids.include?(tool_call["id"])
-      end
     end
 
     def get(path:)
