@@ -1,4 +1,4 @@
-# Writes a GitHub Actions job summary alongside the usual RSpec log.
+# The public summary contains only RSpec counts and spec locations.
 class JobSummaryFormatter
   RSpec::Core::Formatters.register self, :dump_summary
 
@@ -8,11 +8,9 @@ class JobSummaryFormatter
 
   def dump_summary(summary)
     @output.puts summary.totals_line
-    summary.failed_examples.each do |example|
-      @output.puts "", "    #{example.full_description}", "    #{example.location}"
-      # Some errors contain an entire gateway response. Keep the full error in the job log.
-      error = example.exception
-      "#{error.class}: #{error.message}"[0, 2000].each_line { |line| @output.puts "    #{line}" }
-    end
+    return if summary.failed_examples.empty?
+
+    @output.puts ""
+    summary.failed_examples.each { |example| @output.puts "    #{example.location}" }
   end
 end
