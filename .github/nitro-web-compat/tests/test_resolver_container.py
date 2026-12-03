@@ -27,12 +27,14 @@ class ResolverContainerTest(unittest.TestCase):
                 with self.subTest(requirement=requirement):
                     candidate.write_text(json.dumps({
                         "version": "2.0.0",
-                        "ruby": [">= 3.3", "< 4"],
+                        "ruby": [">= 3.3"],
                         "dependencies": {"rspec-support": [requirement]},
                     }))
                     run = subprocess.run(["bash", COMPAT_DIR / "resolve/check.sh", snapshot, candidate],
                                          capture_output=True, text=True)
                     self.assertEqual(run.returncode, expected_status, run.stdout + run.stderr)
+                    if expected_status == 6:
+                        self.assertIn("rspec-support", run.stderr)
 
 
 if __name__ == "__main__":
