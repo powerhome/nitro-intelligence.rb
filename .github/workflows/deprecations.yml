@@ -1,8 +1,7 @@
-# On release-please's release PR, checks that the release removes what its deprecations promise:
-# no deprecation names a removal version the release reaches, and a major release carries no
-# deprecation an earlier release already shipped. Only the release PR knows the version it
-# releases, so other PRs skip it. release-please refreshes the PR whenever main moves, which runs
-# this again, so fixing a deprecation on main is what turns it green.
+# On release-please's release PR, checks decision 1 (docs/decisions/0001-deprecations-are-removed-in-the-next-major-release.md):
+# a major release ships no deprecation that the previous release shipped. Only the release PR knows
+# the version it releases, so other PRs skip it. release-please refreshes the PR whenever main
+# moves, which runs this again, so removing the deprecated code on main is what turns it green.
 
 name: Deprecations
 
@@ -15,7 +14,7 @@ permissions:
 
 jobs:
   deprecations:
-    name: Release removes due deprecations
+    name: Major release removes shipped deprecations
     if: startsWith(github.head_ref, 'release-please--')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -27,7 +26,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
         with:
           ruby-version: "3.3"
           bundler-cache: true
