@@ -67,16 +67,18 @@ class CompatibilityTest(unittest.TestCase):
             run = resolve(work, snapshot, bundler, metadata)
             self.assertEqual(run.returncode, 6, run.stdout + run.stderr)
 
-    def test_candidate_must_satisfy_component_and_gemfile_ranges(self):
+    def test_candidate_version_requirements_in_components_and_gemfile(self):
         bundler = subprocess.check_output(["ruby", "-rbundler", "-e", "print Bundler::VERSION"], text=True)
-        metadata = json.dumps({"version": "2.0", "ruby": [">= 0"], "dependencies": {}}).encode()
         # Bundler can report an excluded version as SolveFailure (6) or GemNotFound (7).
-        for component, gemfile, expected_codes in [
-            (">= 1, <= 1.5", "= 1", (6, 7)),
-            ("= 1", "~> 1.0", (6, 7)),
-            (">= 1, < 3", ">= 1, < 3", (0,)),
+        for component, gemfile, version, expected_codes in [
+            (">= 2.2, < 5.0", "= 4.4.0", "5.0.0", (0,)),
+            ("= 4.4.0", ">= 2.2, < 5.0", "5.0.0", (0,)),
+            ("~> 4.4", "<= 4.4.0", "5.0.0", (0,)),
+            (">= 4.0, < 5.0", ">= 2.2, < 5.0", "4.5.0", (0,)),
+            (">= 2.2, < 5.0, != 5.0.0", "= 4.4.0", "5.0.0", (6, 7)),
+            ("= 4.4.0", "~> 4.4", "4.0.0", (6, 7)),
         ]:
-            with self.subTest(component=component, gemfile=gemfile), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(component=component, gemfile=gemfile, version=version), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 snapshot = work / "snapshot"
                 snapshot.mkdir()
@@ -90,7 +92,7 @@ class CompatibilityTest(unittest.TestCase):
 GEM
   remote: https://rubygems.org/
   specs:
-    nitro_intelligence (1)
+    nitro_intelligence (4.4.0)
 
 PLATFORMS
   ruby
@@ -102,8 +104,11 @@ DEPENDENCIES
 BUNDLED WITH
    {bundler}
 """)
+                metadata = json.dumps({"version": version, "ruby": [">= 0"], "dependencies": {}}).encode()
                 run = resolve(work, snapshot, bundler, metadata)
                 self.assertIn(run.returncode, expected_codes, run.stdout + run.stderr)
+                if run.returncode == 0:
+                    self.assertIn(f"    nitro_intelligence ({version})", (work / "Gemfile.lock").read_text())
 
     def test_targeted_update_on_two_revisions(self):
         with tempfile.TemporaryDirectory() as tmp:

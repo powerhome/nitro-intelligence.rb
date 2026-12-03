@@ -9,5 +9,5 @@ jobs:
     with:
       package: ${{ github.workflow }}
       workdir: .
-      ruby: '["3.3"]'
+      ruby: '["3.3", "3.4", "4.0"]'
     secrets: inherit
