@@ -10,4 +10,10 @@ jobs:
       package: ${{ github.workflow }}
       workdir: .
       ruby: '["3.3", "3.4", "4.0"]'
+      gemfiles: >-
+        ["Gemfile",
+         "gemfiles/activesupport_7_1.gemfile",
+         "gemfiles/activesupport_7_2.gemfile",
+         "gemfiles/activesupport_8_0.gemfile",
+         "gemfiles/activesupport_8_1.gemfile"]
     secrets: inherit
