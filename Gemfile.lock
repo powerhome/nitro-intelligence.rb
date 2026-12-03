@@ -2,7 +2,7 @@ PATH
   remote: .
   specs:
     nitro_intelligence (4.4.0)
-      activesupport (~> 8.0)
+      activesupport (>= 7.1, < 8.2)
       langfuse-rb (= 0.7.0)
       mini_magick (~> 4.10)
       openai (>= 0.86, < 2)
