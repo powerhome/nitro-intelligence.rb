@@ -1,5 +1,5 @@
-# Runs the client against the real inference gateway and Cerebro, with nothing stubbed (`rake e2e`,
-# specs in spec/e2e). The unit suite stubs every request, so it cannot see a change on either
+# Runs the specs in spec/e2e against the real inference gateway and Cerebro.
+# The unit suite stubs every request, so it cannot see a change on either
 # service's side breaking the contract this gem relies on; this can. The weekday run catches such a
 # change when no PR is open here.
 #
@@ -52,8 +52,8 @@ permissions:
   contents: read
 
 jobs:
-  gateway:
-    name: Inference gateway
+  discover:
+    name: Find E2E specs
     # Actions withholds the secrets from PRs opened from forks and by Dependabot, so the suite could
     # only fail there for want of credentials, saying nothing about the change. Those PRs skip it.
     # The release manager's PR only bumps the version and changelog, and is refreshed on every push
@@ -63,6 +63,29 @@ jobs:
       (github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]' &&
       github.event.pull_request.user.login != 'nip-release-manager[bot]')
+    runs-on: ubuntu-latest
+    outputs:
+      specs: ${{ steps.list.outputs.specs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: list
+        name: List spec files
+        shell: ruby {0}
+        run: |
+          require "json"
+          specs = Dir.glob("**/*_spec.rb", base: "spec/e2e").map { |file| file.delete_suffix("_spec.rb") }
+          abort "No E2E spec files found" if specs.empty?
+          File.open(ENV.fetch("GITHUB_OUTPUT"), "a") { |out| out.puts "specs=#{JSON.generate(specs)}" }
+
+  gateway:
+    name: ${{ matrix.spec }}
+    needs: discover
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: ${{ fromJSON(needs.discover.outputs.specs) }}
     # The gateway is served only to Power's network, which GitHub-hosted runners are outside, so
     # this runs on the repository's own PAC runner (powerhome/pac,
     # addons/releases/other-runners/tier/beta/nitro-intelligence-rb-runner.yaml). The repository is
@@ -98,13 +121,16 @@ jobs:
             exit 1
           fi
 
-      - name: Run the end-to-end specs
+      - name: Run the end-to-end spec
         env:
+          SPEC_FILE: spec/e2e/${{ matrix.spec }}_spec.rb
           NIP_E2E_INFERENCE_API_KEY: ${{ secrets.NIP_E2E_INFERENCE_API_KEY }}
           NIP_E2E_OBSERVABILITY_PROJECT_ID: ${{ vars.NIP_E2E_OBSERVABILITY_PROJECT_ID }}
           NIP_E2E_OBSERVABILITY_PUBLIC_KEY: ${{ secrets.NIP_E2E_OBSERVABILITY_PUBLIC_KEY }}
           NIP_E2E_OBSERVABILITY_SECRET_KEY: ${{ secrets.NIP_E2E_OBSERVABILITY_SECRET_KEY }}
-        run: bundle exec rake e2e
+        run: |
+          bundle exec rspec --tag e2e "$SPEC_FILE" --format documentation \
+            --require ./spec/e2e/job_summary_formatter.rb --format JobSummaryFormatter --out "$GITHUB_STEP_SUMMARY"
 
   # A failure on main, from the weekday run, a push or a manual run, has no PR to show it on, and
   # GitHub notifies only whoever last edited the schedule. It is reported in an issue for the
