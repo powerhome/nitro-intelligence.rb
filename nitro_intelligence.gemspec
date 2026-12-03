@@ -19,6 +19,8 @@ Gem::Specification.new do |s|
 
   # Configuration uses ActiveSupport::Configurable, slated for removal in Rails 8.2.
   s.add_dependency "activesupport", ">= 7.1", "< 8.2"
+  # Active Support 7.1 through 8.0 pass quirks_mode to JSON.generate. JSON 3 rejects it.
+  s.add_dependency "json", "< 3"
   s.add_dependency "langfuse-rb", "0.7.0"
   s.add_dependency "mini_magick", "~> 4.10"
   # 0.86 is the earliest version exposing `last_response` - the HTTP metadata the
