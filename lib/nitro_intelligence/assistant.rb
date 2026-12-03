@@ -140,10 +140,6 @@ module NitroIntelligence
     # @!method thread_messages(thread_id:)
     #   {Assistants#thread_messages}.
     #   @return (see Assistants#thread_messages)
-    # @!method tool_calls_pending_review(thread_id:)
-    #   {Assistants#tool_calls_pending_review}.
-    #   @deprecated (see Assistants#tool_calls_pending_review)
-    #   @return (see Assistants#tool_calls_pending_review)
     # @!method tool_calls_under_review(thread_id:)
     #   {Assistants#tool_calls_under_review}.
     #   @deprecated (see Assistants#tool_calls_under_review)
@@ -151,8 +147,7 @@ module NitroIntelligence
     # @!method under_review(thread_id:)
     #   {Assistants#under_review}.
     #   @return (see Assistants#under_review)
-    delegate :thread_state, :thread_messages, :tool_calls_pending_review, :tool_calls_under_review,
-             :under_review, to: :client
+    delegate :thread_state, :thread_messages, :tool_calls_under_review, :under_review, to: :client
 
   private
 

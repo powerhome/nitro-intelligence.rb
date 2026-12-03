@@ -96,7 +96,7 @@ assistant.review(thread_id:, reviewer_id: "jane@example.com", interrupt_id: draf
 | --- | --- |
 | [`#await_run`](#await_run) | [`#run`](#run)`(...).reply`; `#run` also reports a pause and the delivery |
 | [`#tool_calls_under_review`](#tool_calls_under_review) | [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a` |
-| [`#tool_calls_pending_review`](#tool_calls_pending_review) | [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`: only the held calls, the ones a reviewer has to decide |
+| `#tool_calls_pending_review` | [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`: only the held calls, the ones a reviewer has to decide |
 | [`#review_tool_calls`](#review_tool_calls) | [`#review`](#review)`(tool_calls:, reviewer_id:, interrupt_id:)`, which returns the resumed run's `RunResult` |
 
 What to change depends on what the assistant is set up for:
@@ -312,64 +312,15 @@ messages = assistants.thread_messages(thread_id: "thread-456")
 ]
 ```
 
-## `#tool_calls_pending_review`
-
-> **Deprecated** in 4.0, and removed in the next major release. Use [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`, which reports only the calls a reviewer has to decide.
-
-Returns every tool call in a thread that has no result yet, across every AI message that made one.
-
-That is not the same as the set a reviewer may decide on. A tool the assistant is not configured to interrupt on is auto-approved and runs as soon as the thread resumes, so one AI message can mix calls the interrupt is holding with calls that are only waiting to be executed — and both are reported here. A review interface driven from this list offers decisions on calls the interrupt does not hold, and [`#review_tool_calls`](#review_tool_calls) then refuses the whole submission; [`#tool_calls_under_review`](#tool_calls_under_review) reports exactly what may be reviewed.
-
-Each pending tool call has a reference to its `previous_message_id`, which points at the message immediately before the tool-call attempt, which lets clients rebuild the conversation context up until that tool call, allowing reviewers to better judge the sequence of events.
-
-### Usage example
-
-```ruby
-assistants = NitroIntelligence.assistants
-
-tool_calls = assistants.tool_calls_pending_review(
-  thread_id: "thread-456"
-)
-```
-
-### Response example
-
-```json
-[
-  {
-    "previous_message_id": "communication-1",
-    "id": "tool_call_id_1",
-    "name": "lookup_account",
-    "args": {}
-  },
-  {
-    "previous_message_id": "communication-1",
-    "id": "tool_call_id_2",
-    "name": "lookup_orders",
-    "args": {
-      "status": "open"
-    }
-  },
-  {
-    "previous_message_id": "communication-2",
-    "id": "tool_call_id_3",
-    "name": "lookup_invoices",
-    "args": {
-      "limit": 5
-    }
-  }
-]
-```
-
 ## `#tool_calls_under_review`
 
 > **Deprecated** in 4.0, and removed in the next major release. Use [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`.
 
 Returns the tool calls the thread's interrupt is holding, in the order the platform wants decisions for them, each with the `allowed_decisions` a reviewer may take on it. Empty when the thread is not waiting on a review, or is paused on its reply; [`#under_review`](#under_review) reports either. It reads the same as `under_review(...)&.tool_calls || []`, except that it raises `ThreadResumptionError` rather than `ThreadStateError`.
 
-A tool the assistant is not configured to interrupt on runs without review, so one AI message can mix calls under review with calls that are only waiting to be executed. This reports the former; [`#tool_calls_pending_review`](#tool_calls_pending_review) reports both. Only the calls reported here may be passed to [`#review_tool_calls`](#review_tool_calls), and every one of them has to be.
+A tool the assistant is not configured to interrupt on runs without review, so one AI message can mix calls under review with calls that are only waiting to be executed. This reports only the former. Only the calls reported here may be passed to [`#review_tool_calls`](#review_tool_calls), and every one of them has to be.
 
-Raises `ThreadResumptionError` when the thread state cannot be fetched, as [`#tool_calls_pending_review`](#tool_calls_pending_review) does, and when the interrupt holds an action for which the thread carries no matching tool call.
+Raises `ThreadResumptionError` when the thread state cannot be fetched, and when the interrupt holds an action for which the thread carries no matching tool call.
 
 ### Usage example
 
