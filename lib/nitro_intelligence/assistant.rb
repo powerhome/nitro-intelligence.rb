@@ -79,7 +79,7 @@ module NitroIntelligence
 
     # {Assistants#await_run} for this assistant.
     #
-    # @deprecated Use {#run}`(...).reply`. Removed in 5.0.
+    # @deprecated Use {#run}`(...).reply`. Removed in the next major release.
     # @param (see #run)
     # @return [String, nil]
     # @raise (see #run)
@@ -120,7 +120,8 @@ module NitroIntelligence
 
     # {Assistants#review_tool_calls} for this assistant.
     #
-    # @deprecated Use {#review}`(tool_calls:, reviewer_id:, interrupt_id:)`. Removed in 5.0.
+    # @deprecated Use {#review}`(tool_calls:, reviewer_id:, interrupt_id:)`. Removed in the next
+    #   major release.
     # @param thread_id [String]
     # @param tool_calls [Hash, Array<Hash>]
     # @param kwargs [Hash] the rest of {Assistants#review_tool_calls}'s arguments, except
