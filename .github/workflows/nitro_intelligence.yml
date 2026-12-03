@@ -16,16 +16,4 @@ jobs:
          "gemfiles/activesupport_7_2.gemfile",
          "gemfiles/activesupport_8_0.gemfile",
          "gemfiles/activesupport_8_1.gemfile"]
-      # Test each Active Support minor on the minimum Ruby and the locked bundle on every Ruby.
-      exclude: >-
-        [
-          {"ruby": "3.4", "gemfile": "gemfiles/activesupport_7_1.gemfile"},
-          {"ruby": "3.4", "gemfile": "gemfiles/activesupport_7_2.gemfile"},
-          {"ruby": "3.4", "gemfile": "gemfiles/activesupport_8_0.gemfile"},
-          {"ruby": "3.4", "gemfile": "gemfiles/activesupport_8_1.gemfile"},
-          {"ruby": "4.0", "gemfile": "gemfiles/activesupport_7_1.gemfile"},
-          {"ruby": "4.0", "gemfile": "gemfiles/activesupport_7_2.gemfile"},
-          {"ruby": "4.0", "gemfile": "gemfiles/activesupport_8_0.gemfile"},
-          {"ruby": "4.0", "gemfile": "gemfiles/activesupport_8_1.gemfile"}
-        ]
     secrets: inherit
