@@ -1,0 +1,5 @@
+# The suite at the lowest openai-ruby the gemspec allows. CI builds this file's lockfile from
+# Gemfile.lock, changing only openai, so that run differs from the main one in openai alone.
+eval_gemfile File.expand_path("../Gemfile", __dir__)
+
+gem "openai", "0.86.0"

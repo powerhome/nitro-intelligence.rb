@@ -83,9 +83,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends build-essential libyaml-dev imagemagick
 
-      - uses: ruby/setup-ruby@7f797815d8adceb1c412e7abefdd1ab4abc47a5f # v1.335.0
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
-          ruby-version: "3.3"
+          ruby-version: "3.3.14"
           bundler-cache: true
 
       # Tells a runner that cannot reach the gateway apart from a failing spec. The gateway is served

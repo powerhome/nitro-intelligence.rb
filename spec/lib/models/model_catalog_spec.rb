@@ -159,4 +159,182 @@ RSpec.describe NitroIntelligence::ModelCatalog do
         .to raise_error(ArgumentError, "Model 'jev' is not an embedding model")
     end
   end
+
+  describe "with the gateway's models" do
+    let(:gateway_models) { instance_double(NitroIntelligence::GatewayModels) }
+    let(:logger) { instance_double(Logger, warn: nil, debug: nil) }
+    let(:catalog) do
+      described_class.new(
+        {
+          default_text_model: "Qwen/Qwen3.6-35B-A3B",
+          default_image_model: "google/gemini-3.1-flash-image",
+          models: [{ name: "google/gemini-3.1-flash-image", type: "image", aspect_ratios: ["1:1"] }],
+        },
+        gateway_models
+      )
+    end
+    let(:clock) { [0.0] }
+
+    before do
+      allow(NitroIntelligence::ModelFactory).to receive(:build).and_call_original
+      allow(NitroIntelligence).to receive(:logger).and_return(logger)
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock.first }
+      allow(gateway_models).to receive(:fetch).and_return(
+        [
+          { "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" },
+          { "name" => "google/gemini-3.1-flash-image", "type" => "image", "aspect_ratios" => %w[1:1 16:9] },
+          { "name" => "google/gemini-3.8-flash-tts", "type" => "text_to_speech" },
+        ]
+      )
+    end
+
+    it "uses a model model_config lists as listed, without asking the gateway" do
+      expect(catalog.default_image_model.aspect_ratios).to eq(["1:1"])
+      expect(gateway_models).not_to have_received(:fetch)
+    end
+
+    it "finds a model model_config does not list among the gateway's" do
+      expect(catalog.default_text_model).to be_a(NitroIntelligence::TextModel)
+      expect(catalog.fetch("Qwen/Qwen3.6-35B-A3B", type: NitroIntelligence::TextModel).name).to eq("Qwen/Qwen3.6-35B-A3B")
+      expect(gateway_models).to have_received(:fetch).once
+    end
+
+    it "lists configured models ahead of the gateway's, once each" do
+      expect(catalog.models.map(&:name)).to eq(["google/gemini-3.1-flash-image", "Qwen/Qwen3.6-35B-A3B"])
+    end
+
+    it "leaves out a gateway model it lacks the settings to build" do
+      expect(catalog.lookup_by_name("google/gemini-3.8-flash-tts")).to be_nil
+      expect(logger).to have_received(:debug).with(%r{Leaving out gateway model google/gemini-3.8-flash-tts})
+    end
+
+    it "leaves out a gateway image model that publishes no aspect ratios or resolutions" do
+      allow(gateway_models).to receive(:fetch).and_return(
+        [{ "name" => "google/gemini-nano-banana-2.1", "type" => "image", "aspect_ratios" => ["1:1"] }]
+      )
+
+      expect(catalog.lookup_by_name("google/gemini-nano-banana-2.1")).to be_nil
+      expect(logger).to have_received(:debug).with(/no aspect_ratios or resolutions/)
+    end
+
+    it "keeps the first deployment of a group it can build, past one published incompletely" do
+      allow(gateway_models).to receive(:fetch).and_return(
+        [
+          { "name" => "google/gemini-nano-banana-2.1", "type" => "image", "aspect_ratios" => ["1:1"] },
+          { "name" => "google/gemini-nano-banana-2.1", "type" => "image", "aspect_ratios" => ["1:1"],
+            "resolutions" => ["1K"] },
+          { "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" },
+          { "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" },
+        ]
+      )
+
+      expect(catalog.lookup_by_name("google/gemini-nano-banana-2.1").resolutions).to eq(["1K"])
+      expect(catalog.models.map(&:name).count("Qwen/Qwen3.6-35B-A3B")).to eq(1)
+    end
+
+    it "leaves out a gateway model with malformed settings and keeps the others" do
+      allow(gateway_models).to receive(:fetch).and_return(
+        [
+          { "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" },
+          { "name" => "broken/model", "type" => "text", "omit_output_fields" => 7 },
+        ]
+      )
+
+      expect(catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B")).to be_a(NitroIntelligence::TextModel)
+      expect(catalog.lookup_by_name("broken/model")).to be_nil
+      expect(logger).to have_received(:debug).with(%r{Leaving out gateway model broken/model})
+    end
+
+    it "looks only at what it has, without asking the gateway, when told not to discover" do
+      expect(catalog.lookup_by_name("google/gemini-3.1-flash-image", discover: false).aspect_ratios).to eq(["1:1"])
+      expect(catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B", discover: false)).to be_nil
+      expect(gateway_models).not_to have_received(:fetch)
+
+      catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B")
+      clock[0] = described_class::REFRESH_INTERVAL
+      expect(catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B", discover: false)).to be_a(NitroIntelligence::TextModel)
+      expect(catalog.lookup_by_name("new/model", discover: false)).to be_nil
+      expect(gateway_models).to have_received(:fetch).once
+    end
+
+    it "gives a default's configured name even when no model by that name is available" do
+      allow(gateway_models).to receive(:fetch).and_return([])
+
+      expect(catalog.default_text_model).to be_nil
+      expect(catalog.default_text_model_name).to eq("Qwen/Qwen3.6-35B-A3B")
+    end
+
+    it "asks again for an unknown name only once the last answer is old enough" do
+      catalog.lookup_by_name("new/model")
+      catalog.lookup_by_name("new/model")
+      expect(gateway_models).to have_received(:fetch).once
+
+      clock[0] = described_class::REFRESH_INTERVAL
+      catalog.lookup_by_name("new/model")
+      expect(gateway_models).to have_received(:fetch).twice
+    end
+
+    it "has a thread with no list yet wait for another's request instead of asking again" do
+      release = Queue.new
+      allow(gateway_models).to receive(:fetch) do
+        release.pop
+        [{ "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" }]
+      end
+
+      first = Thread.new { catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B") }
+      Thread.pass until first.status == "sleep"
+      second = Thread.new { catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B") }
+      Thread.pass until second.status == "sleep"
+      release << :go
+
+      expect([first.value, second.value].map(&:name)).to all(eq("Qwen/Qwen3.6-35B-A3B"))
+      expect(gateway_models).to have_received(:fetch).once
+    end
+
+    it "keeps answering from the list it has while another thread refreshes it" do
+      catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B")
+      release = Queue.new
+      allow(gateway_models).to receive(:fetch) do
+        release.pop
+        []
+      end
+      clock[0] = described_class::REFRESH_INTERVAL
+
+      refreshing = Thread.new { catalog.lookup_by_name("new/model") }
+      Thread.pass until refreshing.status == "sleep"
+
+      expect(catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B").name).to eq("Qwen/Qwen3.6-35B-A3B")
+      release << :go
+      refreshing.join
+    end
+
+    it "logs a gateway that cannot list its models, and asks again soon after" do
+      allow(gateway_models).to receive(:fetch).and_raise(NitroIntelligence::GatewayModels::Error, "503 listing models")
+
+      expect { catalog.fetch("Qwen/Qwen3.6-35B-A3B") }.to raise_error(
+        ArgumentError,
+        "Unsupported model: 'Qwen/Qwen3.6-35B-A3B' (the last attempt to list the inference gateway's models failed: " \
+        "NitroIntelligence::GatewayModels::Error: 503 listing models)"
+      )
+      expect(logger).to have_received(:warn).with(/503 listing models/)
+
+      clock[0] = described_class::RETRY_INTERVAL
+      catalog.lookup_by_name("Qwen/Qwen3.6-35B-A3B")
+      expect(gateway_models).to have_received(:fetch).twice
+    end
+
+    it "asks again when listing every model once the retry interval after a failure has passed" do
+      responses = [-> { raise NitroIntelligence::GatewayModels::Error, "503 listing models" },
+                   -> { [{ "name" => "Qwen/Qwen3.6-35B-A3B", "type" => "text" }] }]
+      allow(gateway_models).to receive(:fetch) { responses.shift.call }
+
+      expect(catalog.models.map(&:name)).to eq(["google/gemini-3.1-flash-image"])
+      expect(catalog.models.map(&:name)).to eq(["google/gemini-3.1-flash-image"])
+      expect(gateway_models).to have_received(:fetch).once
+
+      clock[0] = described_class::RETRY_INTERVAL
+      expect(catalog.models.map(&:name)).to eq(["google/gemini-3.1-flash-image", "Qwen/Qwen3.6-35B-A3B"])
+      expect(gateway_models).to have_received(:fetch).twice
+    end
+  end
 end

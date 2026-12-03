@@ -65,7 +65,7 @@ module NitroIntelligence
             record_input(generation, input)
 
             result, trace_attributes = observe_failures(generation) { yield(generation) }
-            record_result(generation, trace_attributes)
+            record_result(generation, trace_attributes, requested_model: model)
 
             result
           end
@@ -78,14 +78,14 @@ module NitroIntelligence
         # the gateway omits the header entirely for a deployment it has no price for,
         # and writing a zero there would read as a free request rather than an
         # unpriced one.
-        def record_result(generation, trace_attributes)
+        def record_result(generation, trace_attributes, requested_model: nil)
           return unless trace_attributes
 
           trace_attributes = masked(trace_attributes)
 
           # Truncation trims fields out of an output that a masked project does not record.
           unless project.mask_content?
-            handle_truncation(trace_attributes[:input], trace_attributes[:output], trace_attributes[:model])
+            handle_truncation(trace_attributes[:output], requested_model, trace_attributes[:model])
           end
 
           RECORDED_ATTRIBUTES.each do |name|
@@ -184,17 +184,28 @@ module NitroIntelligence
           error.headers&.[](LITELLM_CALL_ID_HEADER)
         end
 
-        def handle_truncation(_input, output, model_name)
-          model = NitroIntelligence.model_catalog.lookup_by_name(model_name)
+        # Omits the fields of both the model the request named, which the catalog already resolved
+        # before sending it, and the model the response names, which a provider may give in a dated
+        # form with fields of its own. Neither lookup asks the gateway, so recording a response never
+        # blocks or fails on it. A path the output cannot contain, such as any path into a
+        # transcript's plain text, is skipped.
+        def handle_truncation(output, *model_names)
+          catalog = NitroIntelligence.model_catalog
+          omit_output_fields = model_names.compact.uniq.flat_map do |name|
+            catalog.lookup_by_name(name, discover: false)&.omit_output_fields || []
+          end
 
-          return unless model&.omit_output_fields
-
-          model.omit_output_fields.each do |omit_output_field|
+          omit_output_fields.uniq.each do |omit_output_field|
+            parent = omit_output_field[0...-1].reduce(output) { |node, key| child(node, key) }
             last_key = omit_output_field.last
-            parent_keys = omit_output_field[0...-1]
-            parent = parent_keys.empty? ? output : output.dig(*parent_keys)
-
             parent[last_key] = "[Truncated...]" if parent.is_a?(Hash) && parent.key?(last_key)
+          end
+        end
+
+        def child(node, key)
+          case node
+          when Hash then node[key]
+          when Array then node[key] if key.is_a?(Integer)
           end
         end
       end

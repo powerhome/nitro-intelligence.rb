@@ -18,7 +18,7 @@ module NitroIntelligence
 
       def initialize
         @aspect_ratio = DEFAULT_ASPECT_RATIO
-        @model = NitroIntelligence.model_catalog.default_image_model&.name
+        @model = NitroIntelligence.model_catalog.default_image_model_name
         @resolution = DEFAULT_RESOLUTION
       end
     end
@@ -41,7 +41,6 @@ module NitroIntelligence
     )
       @config = Config.new
       @generated_image = nil
-      @model = NitroIntelligence.model_catalog.lookup_by_name(@config.model)
       @reference_images = reference_images.map { |img| Image.new(img) }
       @trace_id = nil
       @observation_id = nil
