@@ -89,7 +89,7 @@ assistant.review(thread_id:, reviewer_id: "jane@example.com", interrupt_id: draf
 
 ## Upgrading to 4.0
 
-4.0 replaces the reply-only calls with ones that report what a run is waiting on. The old ones still work, warn through `NitroIntelligence.deprecator` (registered with a Rails application's deprecators, so `config.active_support` deprecation settings apply), and are removed in 5.0:
+4.0 replaces the reply-only calls with ones that report what a run is waiting on. The old ones still work, warn through `NitroIntelligence.deprecator` (registered with a Rails application's deprecators, so `config.active_support` deprecation settings apply), and are removed in the next major release:
 
 | Deprecated | Use instead |
 | --- | --- |
@@ -206,7 +206,7 @@ Because `ifExists` is `raise`, Assistants answers with a `409` when the thread i
 
 ## `#await_run`
 
-> **Deprecated** in 4.0 and removed in 5.0. Use [`#run`](#run)`(...).reply`.
+> **Deprecated** in 4.0, and removed in the next major release. Use [`#run`](#run)`(...).reply`.
 
 [`#run`](#run)'s reply: initializes a thread if needed, seeds it with the prior messages in the conversation, sends the latest message to the agent, and waits for the run to end or pause.
 
@@ -310,7 +310,7 @@ messages = assistants.thread_messages(thread_id: "thread-456")
 
 ## `#tool_calls_pending_review`
 
-> **Deprecated** in 4.0 and removed in 5.0. Use [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`, which reports only the calls a reviewer has to decide.
+> **Deprecated** in 4.0, and removed in the next major release. Use [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`, which reports only the calls a reviewer has to decide.
 
 Returns every tool call in a thread that has no result yet, across every AI message that made one.
 
@@ -359,7 +359,7 @@ tool_calls = assistants.tool_calls_pending_review(
 
 ## `#tool_calls_under_review`
 
-> **Deprecated** in 4.0 and removed in 5.0. Use [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`.
+> **Deprecated** in 4.0, and removed in the next major release. Use [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`.
 
 Returns the tool calls the thread's interrupt is holding, in the order the platform wants decisions for them, each with the `allowed_decisions` a reviewer may take on it. Empty when the thread is not waiting on a review, or is paused on its reply; [`#under_review`](#under_review) reports either. It reads the same as `under_review(...)&.tool_calls || []`, except that it raises `ThreadResumptionError` rather than `ThreadStateError`.
 
@@ -510,7 +510,7 @@ end
 
 ## `#review_tool_calls`
 
-> **Deprecated** in 4.0 and removed in 5.0. Use [`#review`](#review)`(tool_calls:, reviewer_id:, interrupt_id:)`.
+> **Deprecated** in 4.0, and removed in the next major release. Use [`#review`](#review)`(tool_calls:, reviewer_id:, interrupt_id:)`.
 
 Resumes an interrupted thread after a human has reviewed the tool calls it is holding.
 

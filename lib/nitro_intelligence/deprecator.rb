@@ -5,6 +5,6 @@ module NitroIntelligence
   # the Railtie, so its `config.active_support` deprecation settings (log, raise, silence) apply;
   # elsewhere it warns on stderr.
   def self.deprecator
-    @deprecator ||= ActiveSupport::Deprecation.new("5.0", "nitro_intelligence")
+    @deprecator ||= ActiveSupport::Deprecation.new("in the next major release", "nitro_intelligence")
   end
 end

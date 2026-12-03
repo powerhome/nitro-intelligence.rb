@@ -2,6 +2,14 @@ require "spec_helper"
 require "timeout"
 
 RSpec.describe NitroIntelligence do
+  describe ".deprecator" do
+    it "gives the next major release as the horizon, without a version" do
+      message = described_class.deprecator.send(:deprecated_method_warning, :legacy)
+
+      expect(message).to eq("legacy is deprecated and will be removed from nitro_intelligence in the next major release")
+    end
+  end
+
   describe ".project_client_registry" do
     around do |example|
       original = described_class.instance_variable_get(:@project_client_registry)
