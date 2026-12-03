@@ -87,6 +87,10 @@ assistant.review(thread_id:, reviewer_id: "jane@example.com", interrupt_id: draf
 # => raises ThreadResumptionError: Invalid review action `respond` for the reply; allowed: approve, edit, reject
 ```
 
+## Upgrading to 5.0
+
+5.0 removes the hooks 4.x documented for subclassing `NitroIntelligence::Assistants`. They were there only because nitro-web's Virtual Confirmation Agent subclassed the client to speak its own review protocol. `resume_run` is gone, and `get_thread`, `interrupted?` and `get_thread_state` are ordinary private methods that may change in any release. Subclassing `Assistants` is not supported: call [`#thread_state`](#thread_state), [`#under_review`](#under_review), [`#run`](#run) and [`#review`](#review) instead.
+
 ## Upgrading to 4.0
 
 4.0 replaces the reply-only calls with ones that report what a run is waiting on. The old ones still work, warn through `NitroIntelligence.deprecator` (registered with a Rails application's deprecators, so `config.active_support` deprecation settings apply), and are removed in 5.0:
@@ -581,14 +585,3 @@ Every error is a `StandardError` raised by the call that hits it.
 | `Assistants::ReviewSupersededError` | A `ThreadResumptionError`: the thread is no longer paused on the review answered |
 | `AssistantRegistry::UnknownAssistantError` | `NitroIntelligence.assistants[key]` names a key `definitions` does not configure |
 | `Assistant::ConfigurationError` | An assistant's entry lacks its `api_key` or `assistant_id` |
-
-## Subclassing
-
-Prefer the public methods above to subclassing. These hooks are public only because nitro-web's VCA client already subclasses `NitroIntelligence::Assistants` to speak its own review protocol, and they are to be retired once it no longer needs to ([#185](https://github.com/powerhome/nitro-intelligence.rb/issues/185)). Until then, a subclass can rely on what follows. `super` into [`#initialize`](#initialize) takes the same arguments, and `Assistants::DEFAULT_USER_ID` is the `user_id` a client given none uses. A subclass may call four private methods, which are part of the public API for subclasses:
-
-| Method | What it does |
-| --- | --- |
-| `get_thread(thread_id:)` | Reads the thread (`GET /threads/{id}`), raising `ThreadResumptionError` with the response body when it cannot |
-| `interrupted?(thread)` | Whether a thread `get_thread` read is paused |
-| `get_thread_state(thread_id:, error: ThreadResumptionError)` | Reads the thread's state, raising `error` with the response body when it cannot |
-| `resume_run(thread_id:, assistant_id:, resume:, context:)` | Resumes the thread with `resume` as its `command.resume`, sent as given, and returns the `/runs/wait` response; raises `ThreadResumptionError` with the response body when Assistants refuses it, or the run's failure when it fails |
