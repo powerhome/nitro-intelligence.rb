@@ -132,7 +132,7 @@ RSpec.describe NitroIntelligence::Assistants do
     end
   end
 
-  describe "#await_run" do
+  describe "#run" do
     include_context "with an Assistants thread"
 
     let(:assistant_id) { "assistant-789" }
@@ -145,13 +145,13 @@ RSpec.describe NitroIntelligence::Assistants do
     context "when messages is nil" do
       it "raises RunError" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages: nil, context:)
+          assistants.run(thread_id:, assistant_id:, messages: nil, context:)
         end.to raise_error(NitroIntelligence::Assistants::RunError, "messages cannot be empty")
       end
 
       it "does not attempt to initialize the thread" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages: nil, context:)
+          assistants.run(thread_id:, assistant_id:, messages: nil, context:)
         end.to raise_error(NitroIntelligence::Assistants::RunError)
 
         expect(WebMock).not_to have_requested(:post, thread_init_url)
@@ -161,13 +161,13 @@ RSpec.describe NitroIntelligence::Assistants do
     context "when messages is empty" do
       it "raises RunError" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages: [], context:)
+          assistants.run(thread_id:, assistant_id:, messages: [], context:)
         end.to raise_error(NitroIntelligence::Assistants::RunError, "messages cannot be empty")
       end
 
       it "does not attempt to initialize the thread" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages: [], context:)
+          assistants.run(thread_id:, assistant_id:, messages: [], context:)
         end.to raise_error(NitroIntelligence::Assistants::RunError)
 
         expect(WebMock).not_to have_requested(:post, thread_init_url)
@@ -226,35 +226,35 @@ RSpec.describe NitroIntelligence::Assistants do
     end
 
     it "creates the thread" do
-      assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+      assistants.run(thread_id:, assistant_id:, messages:, context:)
 
       expect(WebMock).to have_requested(:post, thread_init_url)
         .with(body: thread_init_request_body.to_json)
     end
 
     it "seeds the new thread with every message except the last" do
-      assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+      assistants.run(thread_id:, assistant_id:, messages:, context:)
 
       expect(WebMock).to have_requested(:post, thread_state_url)
         .with(body: thread_state_request_body.to_json)
     end
 
     it "tags the thread with the assistant's graph, not the assistant's id" do
-      assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+      assistants.run(thread_id:, assistant_id:, messages:, context:)
 
       expect(WebMock).to have_requested(:post, thread_init_url)
         .with(body: hash_including(metadata: { graph_id: }))
     end
 
     it "looks the graph up on the assistant" do
-      assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+      assistants.run(thread_id:, assistant_id:, messages:, context:)
 
       expect(WebMock).to have_requested(:get, assistant_url)
     end
 
     it "looks the graph up only once per assistant" do
-      assistants.await_run(thread_id:, assistant_id:, messages:, context:)
-      assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+      assistants.run(thread_id:, assistant_id:, messages:, context:)
+      assistants.run(thread_id:, assistant_id:, messages:, context:)
 
       expect(WebMock).to have_requested(:get, assistant_url).once
     end
@@ -266,13 +266,13 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadInitializationError" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadInitializationError, '{"error":"not_found"}')
       end
 
       it "does not attempt to create the thread" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadInitializationError)
 
         expect(WebMock).not_to have_requested(:post, thread_init_url)
@@ -286,7 +286,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadInitializationError" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(
           NitroIntelligence::Assistants::ThreadInitializationError,
           "Assistant #{assistant_id} has no graph_id"
@@ -295,14 +295,14 @@ RSpec.describe NitroIntelligence::Assistants do
     end
 
     it "asks Assistants to raise when the thread already exists" do
-      assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+      assistants.run(thread_id:, assistant_id:, messages:, context:)
 
       expect(WebMock).to have_requested(:post, thread_init_url)
         .with(body: hash_including(ifExists: "raise"))
     end
 
     it "triggers a run with the last message" do
-      assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+      assistants.run(thread_id:, assistant_id:, messages:, context:)
 
       expect(WebMock).to have_requested(:post, run_url)
         .with(body: run_request_body.to_json)
@@ -315,34 +315,34 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "does not raise ThreadInitializationError" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.not_to raise_error
       end
 
       it "does not seed the thread state again" do
-        assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+        assistants.run(thread_id:, assistant_id:, messages:, context:)
 
         expect(WebMock).not_to have_requested(:post, thread_state_url)
       end
 
       it "still triggers the run" do
-        assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+        assistants.run(thread_id:, assistant_id:, messages:, context:)
 
         expect(WebMock).to have_requested(:post, run_url)
           .with(body: run_request_body.to_json)
       end
 
       it "returns the content of the last message from the run response" do
-        result = assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+        result = assistants.run(thread_id:, assistant_id:, messages:, context:)
 
-        expect(result).to eq("I'm doing well, thank you!")
+        expect(result.reply).to eq("I'm doing well, thank you!")
       end
     end
 
     it "returns the content of the last message from the run response" do
-      result = assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+      result = assistants.run(thread_id:, assistant_id:, messages:, context:)
 
-      expect(result).to eq("I'm doing well, thank you!")
+      expect(result.reply).to eq("I'm doing well, thank you!")
     end
 
     context "when context is not provided" do
@@ -361,7 +361,7 @@ RSpec.describe NitroIntelligence::Assistants do
       end
 
       it "uses an empty hash as default context" do
-        assistants.await_run(thread_id:, assistant_id:, messages:)
+        assistants.run(thread_id:, assistant_id:, messages:)
 
         expect(WebMock).to have_requested(:post, run_url)
           .with(body: run_request_body_without_context.to_json)
@@ -397,20 +397,20 @@ RSpec.describe NitroIntelligence::Assistants do
       end
 
       it "creates the thread" do
-        assistants.await_run(thread_id:, assistant_id:, messages: single_message, context:)
+        assistants.run(thread_id:, assistant_id:, messages: single_message, context:)
 
         expect(WebMock).to have_requested(:post, thread_init_url)
           .with(body: single_message_thread_init_body.to_json)
       end
 
       it "does not seed the thread state, as there is nothing to seed it with" do
-        assistants.await_run(thread_id:, assistant_id:, messages: single_message, context:)
+        assistants.run(thread_id:, assistant_id:, messages: single_message, context:)
 
         expect(WebMock).not_to have_requested(:post, thread_state_url)
       end
 
       it "triggers run with the single message" do
-        assistants.await_run(thread_id:, assistant_id:, messages: single_message, context:)
+        assistants.run(thread_id:, assistant_id:, messages: single_message, context:)
 
         expect(WebMock).to have_requested(:post, run_url)
           .with(body: single_message_run_body.to_json)
@@ -424,13 +424,13 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadInitializationError" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadInitializationError, '{"error":"Internal Server Error"}')
       end
 
       it "does not attempt to seed the thread state or trigger the run" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadInitializationError)
 
         expect(WebMock).not_to have_requested(:post, thread_state_url)
@@ -447,13 +447,13 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadInitializationError" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadInitializationError, '{"error":"Internal Server Error"}')
       end
 
       it "does not attempt to trigger the run" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadInitializationError)
 
         expect(WebMock).not_to have_requested(:post, run_url)
@@ -461,7 +461,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "discards the thread it just created, so a retry can seed it again" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadInitializationError)
 
         expect(WebMock).to have_requested(:delete, thread_url)
@@ -474,7 +474,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
         it "still raises the seeding failure" do
           expect do
-            assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+            assistants.run(thread_id:, assistant_id:, messages:, context:)
           end.to raise_error(
             NitroIntelligence::Assistants::ThreadInitializationError,
             '{"error":"Internal Server Error"}'
@@ -489,7 +489,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
         it "discards the thread and lets the connection error surface" do
           expect do
-            assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+            assistants.run(thread_id:, assistant_id:, messages:, context:)
           end.to raise_error(Net::OpenTimeout)
 
           expect(WebMock).to have_requested(:delete, thread_url)
@@ -499,7 +499,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
     context "when seeding the thread state succeeds" do
       it "leaves the thread in place" do
-        assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+        assistants.run(thread_id:, assistant_id:, messages:, context:)
 
         expect(WebMock).not_to have_requested(:delete, thread_url)
       end
@@ -512,7 +512,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises RunError" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(NitroIntelligence::Assistants::RunError, '{"error":"Internal Server Error"}')
       end
     end
@@ -529,7 +529,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises RunError with the reported failure" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(
           NitroIntelligence::Assistants::RunError,
           "Error: KeyError: missing variables {'first_name'}"
@@ -549,7 +549,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises rather than reporting the run as having no answer" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.to raise_error(
           NitroIntelligence::Assistants::RunError,
           "IncompleteRun: Wait ended before the run completed (status: running)"
@@ -560,7 +560,7 @@ RSpec.describe NitroIntelligence::Assistants do
     context "when a successful run reports no failure" do
       it "does not raise" do
         expect do
-          assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+          assistants.run(thread_id:, assistant_id:, messages:, context:)
         end.not_to raise_error
       end
     end
@@ -581,9 +581,9 @@ RSpec.describe NitroIntelligence::Assistants do
       end
 
       it "returns the content of the last message" do
-        result = assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+        result = assistants.run(thread_id:, assistant_id:, messages:, context:)
 
-        expect(result).to eq("Final response")
+        expect(result.reply).to eq("Final response")
       end
     end
 
@@ -594,10 +594,10 @@ RSpec.describe NitroIntelligence::Assistants do
         }
       end
 
-      it "returns nil" do
-        result = assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+      it "returns no reply" do
+        result = assistants.run(thread_id:, assistant_id:, messages:, context:)
 
-        expect(result).to be_nil
+        expect(result.reply).to be_nil
       end
     end
 
@@ -610,7 +610,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
           it "raises ThreadInitializationError" do
             expect do
-              assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+              assistants.run(thread_id:, assistant_id:, messages:, context:)
             end.to raise_error(NitroIntelligence::Assistants::ThreadInitializationError)
           end
         end
@@ -626,7 +626,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
           it "raises RunError" do
             expect do
-              assistants.await_run(thread_id:, assistant_id:, messages:, context:)
+              assistants.run(thread_id:, assistant_id:, messages:, context:)
             end.to raise_error(NitroIntelligence::Assistants::RunError)
           end
         end
@@ -634,7 +634,7 @@ RSpec.describe NitroIntelligence::Assistants do
     end
   end
 
-  describe "#tool_calls_under_review" do
+  describe "#under_review on a tool-call pause" do
     include_context "with an Assistants thread"
 
     let(:messages) do
@@ -675,7 +675,7 @@ RSpec.describe NitroIntelligence::Assistants do
     end
 
     it "reports only the tool calls the interrupt is holding, with the decisions it allows" do
-      expect(assistants.tool_calls_under_review(thread_id:)).to eq(
+      expect(assistants.under_review(thread_id:).tool_calls).to eq(
         [
           {
             "previous_message_id" => "communication-1",
@@ -691,8 +691,8 @@ RSpec.describe NitroIntelligence::Assistants do
     context "when the thread is not waiting on a review" do
       let(:interrupts) { [] }
 
-      it "returns an empty array" do
-        expect(assistants.tool_calls_under_review(thread_id:)).to eq([])
+      it "returns nil" do
+        expect(assistants.under_review(thread_id:)).to be_nil
       end
     end
 
@@ -701,18 +701,18 @@ RSpec.describe NitroIntelligence::Assistants do
         stub_json(:get, state_url, { error: "Internal Server Error" }, status: 500)
       end
 
-      it "raises ThreadResumptionError" do
+      it "raises ThreadStateError" do
         expect do
-          assistants.tool_calls_under_review(thread_id:)
+          assistants.under_review(thread_id:)
         end.to raise_error(
-          NitroIntelligence::Assistants::ThreadResumptionError,
+          NitroIntelligence::Assistants::ThreadStateError,
           '{"error":"Internal Server Error"}'
         )
       end
     end
   end
 
-  describe "#review_tool_calls" do
+  describe "#review of tool calls" do
     include_context "with an Assistants thread"
 
     let(:assistant_id) { "assistant-789" }
@@ -815,12 +815,15 @@ RSpec.describe NitroIntelligence::Assistants do
       ]
     end
     let(:context) { {} }
+    let(:reviewer_id) { "jane@example.com" }
+    let(:reviewed_at) { "2026-10-18T14:03:00Z" }
     let(:resume_request_body) do
       {
         assistant_id:,
         command: {
           resume: { decisions: },
         },
+        config: { metadata: { reviewer_id:, reviewed_at: } },
         context:,
       }
     end
@@ -841,23 +844,23 @@ RSpec.describe NitroIntelligence::Assistants do
     end
 
     it "fetches the thread and thread state before resuming reviewed tool calls" do
-      assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+      assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
 
       expect(WebMock).to have_requested(:get, thread_url)
       expect(WebMock).to have_requested(:get, state_url)
     end
 
     it "resumes with one decision per action request, in the interrupt's order" do
-      assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+      assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
 
       expect(WebMock).to have_requested(:post, run_url)
         .with(body: resume_request_body.to_json)
     end
 
-    it "returns nil" do
-      result = assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+    it "returns the resumed run" do
+      result = assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
 
-      expect(result).to be_nil
+      expect(result.raw).to eq(run_response_body)
     end
 
     context "when the resumed run fails inside a successful response" do
@@ -872,7 +875,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadResumptionError rather than reporting the review as applied" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(
           NitroIntelligence::Assistants::ThreadResumptionError,
           "Error: RuntimeError: tool blew up"
@@ -895,7 +898,7 @@ RSpec.describe NitroIntelligence::Assistants do
       end
 
       it "sends both messages with their decisions" do
-        assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+        assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
 
         expect(WebMock).to have_requested(:post, run_url)
           .with(body: resume_request_body.to_json)
@@ -906,7 +909,7 @@ RSpec.describe NitroIntelligence::Assistants do
       let(:context) { { "prompt_variables" => { "customer_name" => "Casey" } } }
 
       it "sends it with the resumed run" do
-        assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:, context:)
+        assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:, context:)
 
         expect(WebMock).to have_requested(:post, run_url)
           .with(body: resume_request_body.to_json)
@@ -920,13 +923,13 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadResumptionError" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadResumptionError, "{}")
       end
 
       it "does not attempt to resume the thread" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadResumptionError)
 
         expect(WebMock).not_to have_requested(:get, state_url)
@@ -937,18 +940,18 @@ RSpec.describe NitroIntelligence::Assistants do
     context "when the thread is no longer interrupted" do
       let(:thread_status) { "idle" }
 
-      it "raises ThreadResumptionError" do
+      it "raises ReviewSupersededError" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(
-          NitroIntelligence::Assistants::ThreadResumptionError,
-          "Thread #{thread_id} is not in the interrupted state"
+          NitroIntelligence::Assistants::ReviewSupersededError,
+          /\AThread #{thread_id} is no longer paused on a review/
         )
       end
 
       it "does not attempt to resume the thread" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadResumptionError)
 
         expect(WebMock).not_to have_requested(:get, state_url)
@@ -961,16 +964,16 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadResumptionError" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(
           NitroIntelligence::Assistants::ThreadResumptionError,
-          "Thread #{thread_id} has no tool calls awaiting review"
+          "Unknown tool call ids: tool_call_id_1"
         )
       end
 
       it "does not attempt to resume the thread" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadResumptionError)
 
         expect(WebMock).not_to have_requested(:post, run_url)
@@ -988,7 +991,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadResumptionError" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(
           NitroIntelligence::Assistants::ThreadResumptionError,
           "Unknown tool call ids: tool_call_id_3"
@@ -997,7 +1000,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "does not attempt to resume the thread" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadResumptionError)
 
         expect(WebMock).not_to have_requested(:post, run_url)
@@ -1009,7 +1012,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadResumptionError" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(
           NitroIntelligence::Assistants::ThreadResumptionError,
           "Invalid review action `edit` for tool call tool_call_id_2"
@@ -1018,7 +1021,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "does not attempt to resume the thread" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadResumptionError)
 
         expect(WebMock).not_to have_requested(:post, run_url)
@@ -1039,7 +1042,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadResumptionError" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(
           NitroIntelligence::Assistants::ThreadResumptionError,
           "Invalid edited args for tool call tool_call_id_2: arg_3"
@@ -1048,7 +1051,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "does not attempt to resume the thread" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(NitroIntelligence::Assistants::ThreadResumptionError)
 
         expect(WebMock).not_to have_requested(:post, run_url)
@@ -1062,7 +1065,7 @@ RSpec.describe NitroIntelligence::Assistants do
 
       it "raises ThreadResumptionError" do
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls:)
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, reviewed_at:, tool_calls:)
         end.to raise_error(
           NitroIntelligence::Assistants::ThreadResumptionError,
           '{"error":"Internal Server Error"}'
@@ -1193,258 +1196,6 @@ RSpec.describe NitroIntelligence::Assistants do
     end
   end
 
-  describe "#tool_calls_pending_review" do
-    include_context "with an Assistants thread"
-
-    let(:thread_state) do
-      {
-        "values" => {
-          "messages" => messages,
-        },
-      }
-    end
-
-    before do
-      stub_json(:get, state_url, thread_state)
-    end
-
-    context "when an AI message is the first message in the thread" do
-      let(:messages) do
-        [
-          {
-            "type" => "ai",
-            "id" => "ai-message-1",
-            "content" => "",
-            "tool_calls" => [
-              {
-                "id" => "tool_call_id_1",
-                "name" => "lookup_account",
-                "args" => {},
-              },
-            ],
-          },
-        ]
-      end
-
-      it "returns nil as the previous message id" do
-        expect(assistants.tool_calls_pending_review(thread_id:)).to eq(
-          [
-            {
-              "previous_message_id" => nil,
-              "id" => "tool_call_id_1",
-              "name" => "lookup_account",
-              "args" => {},
-            },
-          ]
-        )
-      end
-    end
-
-    context "when an AI message has tool calls without matching tool messages" do
-      let(:messages) do
-        [
-          {
-            "type" => "human",
-            "id" => "communication-1",
-            "content" => "Please look up my account",
-          },
-          {
-            "type" => "ai",
-            "id" => "ai-message-1",
-            "content" => "",
-            "tool_calls" => [
-              {
-                "id" => "tool_call_id_1",
-                "name" => "lookup_account",
-                "args" => {},
-              },
-              {
-                "id" => "tool_call_id_2",
-                "name" => "lookup_orders",
-                "args" => {
-                  "status" => "open",
-                },
-              },
-            ],
-          },
-        ]
-      end
-
-      it "returns all pending tool calls with the previous message id" do
-        expect(assistants.tool_calls_pending_review(thread_id:)).to eq(
-          [
-            {
-              "previous_message_id" => "communication-1",
-              "id" => "tool_call_id_1",
-              "name" => "lookup_account",
-              "args" => {},
-            },
-            {
-              "previous_message_id" => "communication-1",
-              "id" => "tool_call_id_2",
-              "name" => "lookup_orders",
-              "args" => {
-                "status" => "open",
-              },
-            },
-          ]
-        )
-      end
-    end
-
-    context "when some tool calls already have matching tool messages" do
-      let(:messages) do
-        [
-          {
-            "type" => "human",
-            "id" => "communication-1",
-            "content" => "Check my account",
-          },
-          {
-            "type" => "ai",
-            "id" => "ai-message-1",
-            "content" => "",
-            "tool_calls" => [
-              {
-                "id" => "tool_call_id_1",
-                "name" => "lookup_account",
-                "args" => {},
-              },
-              {
-                "id" => "tool_call_id_2",
-                "name" => "lookup_orders",
-                "args" => {
-                  "status" => "open",
-                },
-              },
-            ],
-          },
-          {
-            "type" => "tool",
-            "id" => "tool-message-1",
-            "tool_call_id" => "tool_call_id_1",
-            "content" => "Account found",
-          },
-          {
-            "type" => "human",
-            "id" => "communication-2",
-            "content" => "Also check my invoices",
-          },
-          {
-            "type" => "ai",
-            "id" => "ai-message-2",
-            "content" => "",
-            "tool_calls" => [
-              {
-                "id" => "tool_call_id_3",
-                "name" => "lookup_invoices",
-                "args" => {
-                  "limit" => 5,
-                },
-              },
-            ],
-          },
-        ]
-      end
-
-      it "excludes tool calls that already have tool messages" do
-        expect(assistants.tool_calls_pending_review(thread_id:)).to eq(
-          [
-            {
-              "previous_message_id" => "communication-1",
-              "id" => "tool_call_id_2",
-              "name" => "lookup_orders",
-              "args" => {
-                "status" => "open",
-              },
-            },
-            {
-              "previous_message_id" => "communication-2",
-              "id" => "tool_call_id_3",
-              "name" => "lookup_invoices",
-              "args" => {
-                "limit" => 5,
-              },
-            },
-          ]
-        )
-      end
-    end
-
-    context "when every tool call has already been handled" do
-      let(:messages) do
-        [
-          {
-            "type" => "human",
-            "id" => "communication-1",
-            "content" => "Check my account",
-          },
-          {
-            "type" => "ai",
-            "id" => "ai-message-1",
-            "content" => "",
-            "tool_calls" => [
-              {
-                "id" => "tool_call_id_1",
-                "name" => "lookup_account",
-                "args" => {},
-              },
-            ],
-          },
-          {
-            "type" => "tool",
-            "id" => "tool-message-1",
-            "tool_call_id" => "tool_call_id_1",
-            "content" => "Account found",
-          },
-        ]
-      end
-
-      it "returns an empty array" do
-        expect(assistants.tool_calls_pending_review(thread_id:)).to eq([])
-      end
-    end
-  end
-
-  describe "deprecated methods" do
-    include_context "with an Assistants thread"
-
-    let(:assistant_id) { "assistant-789" }
-
-    before do
-      allow(NitroIntelligence.deprecator).to receive(:warn)
-      allow(NitroIntelligence.deprecator).to receive(:deprecation_horizon).and_return("9.0")
-      stub_json(:get, thread_url, { error: "Internal Server Error" }, status: 500)
-      stub_json(:get, state_url, { error: "Internal Server Error" }, status: 500)
-    end
-
-    it "warns that #await_run is replaced by #run(...).reply" do
-      expect { assistants.await_run(thread_id:, assistant_id:, messages: []) }.to raise_error(described_class::RunError)
-
-      expect(NitroIntelligence.deprecator).to have_received(:warn).with(/#await_run is deprecated and is removed in 9\.0; use .*#run\(\.\.\.\)\.reply/)
-    end
-
-    it "warns that #review_tool_calls is replaced by #review" do
-      expect do
-        assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls: {})
-      end.to raise_error(described_class::ThreadResumptionError)
-
-      expect(NitroIntelligence.deprecator).to have_received(:warn).with(/#review_tool_calls is deprecated and is removed in 9\.0; use .*#review\(tool_calls:/)
-    end
-
-    it "warns that #tool_calls_under_review is replaced by #under_review" do
-      expect { assistants.tool_calls_under_review(thread_id:) }.to raise_error(described_class::ThreadResumptionError)
-
-      expect(NitroIntelligence.deprecator).to have_received(:warn).with(/#tool_calls_under_review is deprecated and is removed in 9\.0; use .*#under_review/)
-    end
-
-    it "warns that #tool_calls_pending_review is replaced by #under_review" do
-      expect { assistants.tool_calls_pending_review(thread_id:) }.to raise_error(described_class::ThreadResumptionError)
-
-      expect(NitroIntelligence.deprecator).to have_received(:warn).with(/#tool_calls_pending_review is deprecated and is removed in 9\.0; use .*#under_review/)
-    end
-  end
-
   describe "runs that pause for review" do
     include_context "with an Assistants thread"
 
@@ -1498,20 +1249,16 @@ RSpec.describe NitroIntelligence::Assistants do
             interrupt_id: "interrupt-reply"
           )
         end
-
-        it "makes #await_run return nil rather than the draft" do
-          expect(assistants.await_run(thread_id:, assistant_id:, messages:, context:)).to be_nil
-        end
       end
 
       context "when the run pauses on tool calls" do
         let(:run_response_body) { { "messages" => [human_message, tool_message], "__interrupt__" => [tool_interrupt] } }
 
-        it "reports the tool calls, and makes #await_run return nil rather than the working text" do
+        it "reports the tool calls, and no reply rather than the working text" do
           result = assistants.run(thread_id:, assistant_id:, messages:, context:)
 
           expect(result.review.tool_calls.map { |tool_call| tool_call["id"] }).to eq(["call-1"])
-          expect(assistants.await_run(thread_id:, assistant_id:, messages:, context:)).to be_nil
+          expect(result.reply).to be_nil
         end
       end
 
@@ -1553,36 +1300,25 @@ RSpec.describe NitroIntelligence::Assistants do
       end
     end
 
-    describe "#tool_calls_under_review on a reply pause" do
-      it "returns an empty array instead of failing to match __reply__ to a tool call" do
+    describe "#under_review on a reply pause" do
+      it "reports no tool calls instead of failing to match __reply__ to a tool call" do
         stub_paused_thread(messages: [human_message, draft_message], interrupt: reply_interrupt)
 
-        expect(assistants.tool_calls_under_review(thread_id:)).to eq([])
+        expect(assistants.under_review(thread_id:).tool_calls).to eq([])
       end
     end
 
-    describe "#review_tool_calls" do
-      it "refuses a reply pause, as it does any pause holding no tool calls" do
+    describe "#review of tool calls on a reply pause" do
+      it "refuses it, sending nothing" do
         stub_paused_thread(messages: [human_message, draft_message], interrupt: reply_interrupt)
 
         expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls: {})
+          assistants.review(thread_id:, assistant_id:, reviewer_id:, tool_calls: {}, interrupt_id: "interrupt-reply")
         end.to raise_error(
           NitroIntelligence::Assistants::ThreadResumptionError,
-          "Thread #{thread_id} has no tool calls awaiting review"
+          "Thread #{thread_id} is awaiting review of a reply, not of tool calls"
         )
-      end
-
-      it "takes a list of reviews that each carry their tool call's id" do
-        stub_paused_thread(messages: [human_message, tool_message], interrupt: tool_interrupt)
-        stub_json(:post, run_url, { "messages" => [human_message, tool_message, tool_result] })
-
-        assistants.review_tool_calls(thread_id:, assistant_id:, context:,
-                                     tool_calls: [{ "id" => "call-1", "action" => "reject", "message" => "No" }])
-
-        decisions = [{ "type" => "reject", "message" => "No" }]
-        expect(WebMock).to have_requested(:post, run_url)
-          .with(body: hash_including("command" => { "resume" => { "interrupt-tools" => { "decisions" => decisions } } }))
+        expect(WebMock).not_to have_requested(:post, run_url)
       end
     end
 
@@ -1596,48 +1332,6 @@ RSpec.describe NitroIntelligence::Assistants do
         config: { metadata: stamp },
         context:,
       }
-    end
-
-    describe "#review_tool_calls with a reviewer" do
-      before do
-        stub_paused_thread(messages: [human_message, tool_message], interrupt: tool_interrupt)
-        stub_json(:post, run_url, { "messages" => [human_message, tool_message, tool_result] })
-      end
-
-      it "puts the reviewer in config.metadata, as #review does" do
-        result = assistants.review_tool_calls(
-          thread_id:, assistant_id:, reviewer_id:, reviewed_at:, context:,
-          tool_calls: { "call-1" => { "action" => "approve" } }
-        )
-
-        expect(result).to be_nil
-        expect(WebMock).to have_requested(:post, run_url)
-          .with(body: resume_body([{ "type" => "approve" }], interrupt_id: "interrupt-tools").to_json)
-      end
-
-      it "sends neither without one" do
-        assistants.review_tool_calls(thread_id:, assistant_id:, context:,
-                                     tool_calls: { "call-1" => { "action" => "approve" } })
-
-        expect(WebMock).to have_requested(:post, run_url).with(
-          body: {
-            assistant_id:, command: { resume: { "interrupt-tools" => { decisions: [{ "type" => "approve" }] } } }, context:
-          }.to_json
-        )
-      end
-
-      it "raises a resume Assistants refuses as the raw body, not as superseded, for callers that parse it" do
-        refusal = { "detail" => "Cannot resume: thread is not in interrupted state" }
-        stub_json(:post, run_url, refusal, status: 400)
-
-        expect do
-          assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls: { "call-1" => { "action" => "approve" } })
-        end.to raise_error(
-          an_instance_of(NitroIntelligence::Assistants::ThreadResumptionError).and(
-            having_attributes(message: refusal.to_json)
-          )
-        )
-      end
     end
 
     describe "#review" do
@@ -1906,12 +1600,6 @@ RSpec.describe NitroIntelligence::Assistants do
             "Thread #{thread_id} is no longer paused on interrupt-tools: another review already resumed it, " \
             "or a new message superseded it; it is now paused on interrupt-reply, and the decision was not applied"
           )
-        end
-
-        it "refuses the same through #review_tool_calls" do
-          expect do
-            assistants.review_tool_calls(thread_id:, assistant_id:, tool_calls: { "call-1" => { "action" => "approve" } })
-          end.to raise_error(NitroIntelligence::Assistants::ReviewSupersededError, /the decision was not applied/)
         end
       end
 

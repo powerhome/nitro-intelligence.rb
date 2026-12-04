@@ -77,17 +77,6 @@ module NitroIntelligence
       client.run(thread_id:, assistant_id:, messages:, **kwargs)
     end
 
-    # {Assistants#await_run} for this assistant.
-    #
-    # @deprecated Use {#run}`(...).reply`. Removed in the next major release.
-    # @param (see #run)
-    # @return [String, nil]
-    # @raise (see #run)
-    def await_run(thread_id:, messages:, **kwargs)
-      reject_assistant_id!(kwargs)
-      client.await_run(thread_id:, assistant_id:, messages:, **kwargs)
-    end
-
     # {Assistants#review} for this assistant.
     #
     # @param thread_id [String]
@@ -118,41 +107,16 @@ module NitroIntelligence
       client.close_escalation(thread_id:, **)
     end
 
-    # {Assistants#review_tool_calls} for this assistant.
-    #
-    # @deprecated Use {#review}`(tool_calls:, reviewer_id:, interrupt_id:)`. Removed in the next
-    #   major release.
-    # @param thread_id [String]
-    # @param tool_calls [Hash, Array<Hash>]
-    # @param kwargs [Hash] the rest of {Assistants#review_tool_calls}'s arguments, except
-    #   `assistant_id`
-    # @return [nil]
-    # @raise [ArgumentError] when given an `assistant_id`
-    # @raise (see Assistants#review_tool_calls)
-    def review_tool_calls(thread_id:, tool_calls:, **kwargs)
-      reject_assistant_id!(kwargs)
-      client.review_tool_calls(thread_id:, assistant_id:, tool_calls:, **kwargs)
-    end
-
     # @!method thread_state(thread_id:)
     #   {Assistants#thread_state}.
     #   @return (see Assistants#thread_state)
     # @!method thread_messages(thread_id:)
     #   {Assistants#thread_messages}.
     #   @return (see Assistants#thread_messages)
-    # @!method tool_calls_pending_review(thread_id:)
-    #   {Assistants#tool_calls_pending_review}.
-    #   @deprecated (see Assistants#tool_calls_pending_review)
-    #   @return (see Assistants#tool_calls_pending_review)
-    # @!method tool_calls_under_review(thread_id:)
-    #   {Assistants#tool_calls_under_review}.
-    #   @deprecated (see Assistants#tool_calls_under_review)
-    #   @return (see Assistants#tool_calls_under_review)
     # @!method under_review(thread_id:)
     #   {Assistants#under_review}.
     #   @return (see Assistants#under_review)
-    delegate :thread_state, :thread_messages, :tool_calls_pending_review, :tool_calls_under_review,
-             :under_review, to: :client
+    delegate :thread_state, :thread_messages, :under_review, to: :client
 
   private
 
