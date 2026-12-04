@@ -175,11 +175,15 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
         run: |
-          number=$(gh issue list --state open --author app/github-actions --search "\"$TITLE\" in:title" --json number,title \
-            --jq "map(select(.title == env.TITLE)) | first | .number // empty")
-          if [ -n "$number" ]; then
+          set -euo pipefail
+          # The open issue's URL comes from the same lookup as its number, so a failed lookup stops the
+          # job rather than leaving the URL empty and skipping the project steps.
+          open=$(gh issue list --state open --author app/github-actions --search "\"$TITLE\" in:title" --json number,title,url \
+            --jq 'map(select(.title == env.TITLE)) | first // empty | "\(.number) \(.url)"')
+          if [ -n "$open" ]; then
+            read -r number url <<<"$open"
             gh issue comment "$number" --body "It failed again, on a $EVENT run: $RUN_URL"
-            echo "url=$(gh issue view "$number" --json url --jq .url)" >> "$GITHUB_OUTPUT"
+            echo "url=$url" >> "$GITHUB_OUTPUT"
           else
             url=$(gh issue create --title "$TITLE" --body "The end-to-end suite against the real inference gateway and Cerebro failed on main, on a $EVENT run: $RUN_URL
 
