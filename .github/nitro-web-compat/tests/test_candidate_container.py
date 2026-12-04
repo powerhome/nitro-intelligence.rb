@@ -19,6 +19,7 @@ puts 'gemspec output'
 Gem::Specification.new do |s|
   s.name = 'nitro_intelligence'
   s.version = [1, 2].join('.')
+  s.required_ruby_version = ['>= 3.3', '< 4']
   s.add_dependency 'example', '>= 1', '< 3'
 end
 """)
@@ -29,7 +30,7 @@ end
 
             result = extract()
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout), {"version": "1.2", "ruby": [">= 0"],
+            self.assertEqual(json.loads(result.stdout), {"version": "1.2", "ruby": [">= 3.3", "< 4"],
                                                         "dependencies": {"example": [">= 1", "< 3"]}})
             spec.write_text(spec.read_text().replace("'nitro_intelligence'", "'wrong-name'"))
             result = extract()
