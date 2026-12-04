@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.5.0](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.4.0...v4.5.0) (2026-12-03)
+
+
+### Added
+
+* **assistants:** Assistants#hand_back_escalation and #close_escalation ([d4663c5](https://github.com/powerhome/nitro-intelligence.rb/commit/d4663c5a2c0e7934d1b6e4d9657ea0ed35086ef6))
+* **assistants:** read and resolve escalations to a person ([#232](https://github.com/powerhome/nitro-intelligence.rb/issues/232)) ([d4663c5](https://github.com/powerhome/nitro-intelligence.rb/commit/d4663c5a2c0e7934d1b6e4d9657ea0ed35086ef6))
+* **deps:** support Active Support 8 [security] ([#209](https://github.com/powerhome/nitro-intelligence.rb/issues/209)) ([2da6425](https://github.com/powerhome/nitro-intelligence.rb/commit/2da642581dcc402e79d2e91b31d20ee9a151ae64))
+* **deps:** support MiniMagick 5 while retaining 4.x compatibility ([#215](https://github.com/powerhome/nitro-intelligence.rb/issues/215)) ([2775ced](https://github.com/powerhome/nitro-intelligence.rb/commit/2775ced7bcec66f06fadcb2e1243271ce585339f))
+
+
+### Fixed
+
+* **deps:** use langfuse-rb 0.12.4's seeded roots instead of our copy ([#165](https://github.com/powerhome/nitro-intelligence.rb/issues/165)) ([c58feb3](https://github.com/powerhome/nitro-intelligence.rb/commit/c58feb336d297640ca91a21be4c280d64e01c33a))
+* pin `benchmark` to `0.5.0` so MiniMagick 4 loads on Ruby 4. ([2da6425](https://github.com/powerhome/nitro-intelligence.rb/commit/2da642581dcc402e79d2e91b31d20ee9a151ae64))
+* require `json < 3` because Active Support 7.1 through 8.0 pass the obsolete `quirks_mode` option to the JSON encoder. ([2da6425](https://github.com/powerhome/nitro-intelligence.rb/commit/2da642581dcc402e79d2e91b31d20ee9a151ae64))
+
 ## [4.4.0](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.3.2...v4.4.0) (2026-12-02)
 
 
