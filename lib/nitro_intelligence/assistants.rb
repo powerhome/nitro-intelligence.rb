@@ -1,7 +1,6 @@
 require "json"
 require "net/http"
 require "uri"
-require "nitro_intelligence/deprecator"
 require "nitro_intelligence/escalation"
 require "nitro_intelligence/pending_review"
 require "nitro_intelligence/run_result"
@@ -94,22 +93,6 @@ module NitroIntelligence
       trigger_run(thread_id:, assistant_id:, context:, last_message:)
     end
 
-    # The run's reply, or nil when it paused for review or ended without one.
-    #
-    # @deprecated Use {#run}`(...).reply`, which also says why there is no reply, and how the
-    #   platform delivered the one there is. Removed in the next major release.
-    # @param (see #run)
-    # @return [String, nil]
-    # @raise (see #run)
-    def await_run(thread_id:, assistant_id:, messages:, context: {})
-      NitroIntelligence.deprecator.warn(
-        "#await_run is deprecated and is removed in " \
-        "#{NitroIntelligence.deprecator.deprecation_horizon}; use #run(...).reply, " \
-        "and read #run's interrupted? and review for a run paused for review"
-      )
-      run(thread_id:, assistant_id:, messages:, context:).reply
-    end
-
     # The thread's state as Assistants reports it, unformatted. Callers that only want the
     # conversation should reach for #thread_messages instead.
     #
@@ -130,32 +113,6 @@ module NitroIntelligence
       messages_in(thread_state(thread_id:))
     end
 
-    # The tool calls the thread's interrupt is holding, in the order the platform wants decisions
-    # for them, each with the `allowed_decisions` a reviewer may take on it. Empty when the thread
-    # is not waiting on a review.
-    #
-    # A tool the assistant is not configured to interrupt on runs without review, so an AI message
-    # can mix calls under review with calls that are only waiting to be executed. This reports only
-    # the former.
-    #
-    # Raises ThreadResumptionError when the state cannot be read, as it always has; #under_review is
-    # the plain read.
-    #
-    # @deprecated Use {#under_review}`(thread_id:)&.tool_calls.to_a`, which reports a pause on the
-    #   reply as well. Removed in the next major release.
-    # @param thread_id [String]
-    # @return [Array<Hash>] each with `previous_message_id`, `id`, `name`, `args` and
-    #   `allowed_decisions`
-    # @raise [ThreadResumptionError] when the state cannot be read
-    def tool_calls_under_review(thread_id:)
-      NitroIntelligence.deprecator.warn(
-        "#tool_calls_under_review is deprecated and is removed in " \
-        "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
-        "#under_review(thread_id:)&.tool_calls.to_a"
-      )
-      PendingReview.from_thread_state(get_thread_state(thread_id:))&.tool_calls || []
-    end
-
     # What the thread is paused on -- its tool calls or its reply -- or nil when it is not waiting
     # on a review.
     #
@@ -171,7 +128,12 @@ module NitroIntelligence
     #
     # - `reply:`, a single review of the held draft: `{"action" => "approve"}`,
     #   `{"action" => "edit", "content" => "..."}` or `{"action" => "reject", "message" => "reason"}`;
-    # - `tool_calls:`, one review per held tool call, as #review_tool_calls takes them.
+    # - `tool_calls:`, one review per tool call the pause holds: a hash keyed by tool call id, or a
+    #   list of reviews that each carry their tool call's `id`. Each names an `action` -- `approve`,
+    #   `edit`, `reject` or `respond` -- from the decisions the pause allows for that tool. `edit`
+    #   carries `args`, merged over the arguments the model asked for; `respond` carries the
+    #   `message` returned to the model as the tool's result; `reject` may carry a `message`,
+    #   recorded as the reason.
     #
     # `reviewer_id` and `reviewed_at` (now, unless given) are sent in the resume run's `config.metadata`,
     # where the platform reads them; it records them and never checks them.
@@ -225,52 +187,6 @@ module NitroIntelligence
       superseded!(thread_id, pending_review&.interrupt_id)
     end
 
-    # Resumes an interrupted thread with one review per tool call the interrupt is holding: a hash
-    # keyed by tool call id, or a list of reviews that each carry their tool call's `id`. Each names
-    # an `action` -- `approve`, `edit`, `reject` or `respond` -- from the decisions the interrupt
-    # allows for that tool. `edit` carries `args`, merged over the arguments the model asked for;
-    # `respond` carries the `message` returned to the model as the tool's result; `reject` may carry
-    # a `message`, recorded as the reason.
-    #
-    # A thin wrapper over what #review sends for `tool_calls:`: keyed by the interrupt it read, with
-    # `reviewer_id` and `reviewed_at` in `config.metadata` when a reviewer is given, and raising
-    # ReviewSupersededError when the resumed run shows the decisions were not applied. Unlike #review,
-    # a resume Assistants refuses because the thread is no longer paused is raised as it always was, a
-    # ThreadResumptionError carrying the response body, which nitro-web parses. Returns nil.
-    #
-    # @deprecated Use {#review}`(tool_calls:, reviewer_id:, interrupt_id:)`, which requires the
-    #   reviewer and returns the resumed run. Removed in the next major release.
-    # @param thread_id [String]
-    # @param assistant_id [String]
-    # @param tool_calls [Hash, Array<Hash>] the reviews
-    # @param context [Hash]
-    # @param reviewer_id [String, nil]
-    # @param reviewed_at [Time, String, nil]
-    # @return [nil]
-    # @raise [ReviewSupersededError] when the resumed run shows the decisions were not applied
-    # @raise [ThreadResumptionError] when the thread is not paused on tool calls, a decision is not one
-    #   the pause allows, or the resume fails
-    def review_tool_calls(thread_id:, assistant_id:, tool_calls:, context: {}, reviewer_id: nil, reviewed_at: nil)
-      NitroIntelligence.deprecator.warn(
-        "#review_tool_calls is deprecated and is removed in " \
-        "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
-        "#review(tool_calls:, reviewer_id:, interrupt_id:), which returns the resumed run's RunResult"
-      )
-      thread = get_thread(thread_id:)
-      raise ThreadResumptionError, "Thread #{thread_id} is not in the interrupted state" unless interrupted?(thread)
-
-      pending_review = PendingReview.from_thread_state(get_thread_state(thread_id:))
-
-      if pending_review.nil? || pending_review.tool_calls.empty?
-        raise ThreadResumptionError, "Thread #{thread_id} has no tool calls awaiting review"
-      end
-
-      stamp = reviewer_id.present? ? reviewer_stamp(reviewer_id, reviewed_at) : nil
-      resume_review(thread_id:, assistant_id:, pending_review:, reviews: tool_calls, stamp:, context:)
-
-      nil
-    end
-
   private
 
     # Reads a thread.
@@ -292,8 +208,8 @@ module NitroIntelligence
 
     # Reads a thread's state.
     #
-    # The review flows have always raised ThreadResumptionError when a state read fails, and consumers
-    # rescue it as such. A plain read resumes nothing, so #thread_state asks for ThreadStateError.
+    # A review raises ThreadResumptionError when a state read fails. A plain read resumes nothing, so
+    # #thread_state and #under_review ask for ThreadStateError.
     #
     # @param thread_id [String]
     # @param error [Class<StandardError>] what to raise when the state cannot be read

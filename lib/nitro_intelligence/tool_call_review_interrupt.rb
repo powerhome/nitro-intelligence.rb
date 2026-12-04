@@ -63,7 +63,7 @@ module NitroIntelligence
       unmatched.delete_at(index)
     end
 
-    # An action this does not recognise is refused rather than read as an approval. #review_tool_calls
+    # An action this does not recognise is refused rather than read as an approval. Assistants#review
     # validates before it gets here, so this fires for a caller building a resume payload itself --
     # or for a decision the platform gains and this does not, where running the tool for a reviewer
     # who asked for something else is the one outcome human review exists to prevent.
