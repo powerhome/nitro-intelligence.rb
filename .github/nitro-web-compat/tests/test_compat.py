@@ -22,7 +22,7 @@ require_relative "dependencies"
 Gem::Specification.new do |s|
   s.name = "nitro_intelligence"
   s.version = NitroIntelligence::VERSION
-  s.required_ruby_version = ['>= 3.3', '< 4']
+  s.required_ruby_version = '>= 3.3'
   REQUIREMENTS.each { |name, bounds| s.add_dependency(name, *bounds) }
   s.add_development_dependency 'test-only'
 end
@@ -147,7 +147,7 @@ BUNDLED WITH
                 with raw.open("rb") as stream:
                     metadata = subprocess.check_output([sys.executable, CANDIDATE_DIR / "candidate.py"], stdin=stream)
                 self.assertEqual(set(json.loads(metadata)["dependencies"]), {"rspec-support"})
-                self.assertCountEqual(json.loads(metadata)["ruby"], [">= 3.3", "< 4"])
+                self.assertEqual(json.loads(metadata)["ruby"], [">= 3.3"])
                 run = resolve(work, snapshot, bundler, metadata)
                 self.assertEqual(run.returncode, expected, run.stdout + run.stderr)
                 if expected == 0:
@@ -163,6 +163,7 @@ BUNDLED WITH
                     self.assertNotIn("example-windows-only", lock)
                     self.assertNotIn("example.invalid", lock)
                 else:
+                    self.assertIn("rspec-support", run.stderr)
                     # A conflict leaves Bundler's starting lockfile in the working directory.
                     self.assertEqual((work / "Gemfile.lock").read_bytes(), (snapshot / "Gemfile.lock").read_bytes())
 
