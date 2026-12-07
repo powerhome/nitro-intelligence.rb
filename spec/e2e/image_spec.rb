@@ -55,6 +55,11 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     expect(cerebro.media(references.first)).to eq(result.generated_image&.byte_string&.b) if references.one?
   end
 
+  # Every subject here is one no existing image is likely to match. The model withholds an image that
+  # too closely recites one it learned from, which Vertex reports as IMAGE_RECITATION, and Fal rejects
+  # the same plain-shape requests with a content_policy_violation 422. Plain shapes on white, or a square
+  # repainted another plain color, trip both often enough to fail the suite.
+
   # A prompt managed in Cerebro, so the one generation this example pays for also shows the prompt
   # applied as the system message and linked to its version.
   let(:fixture) do
@@ -66,9 +71,10 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
 
   it "draws with a Cerebro prompt as the system message, and records it with the image uploaded to Cerebro" do
     prompt_name = fixture.name
+    message = "A red paper kite shaped like a fish, flying above three striped beach huts."
     result, uploads = generate do
       client.generate_image(
-        message: "A plain red square.",
+        message:,
         parameters: { prompt_name:, prompt_variables: { background: "white" }, **image_parameters }
       )
     end
@@ -79,7 +85,7 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
     expect(CerebroReader.parse(generation["input"])).to eq(
       [
         { "role" => "system", "content" => "Draw on a white background." },
-        { "role" => "user", "content" => [{ "type" => "text", "text" => "A plain red square." }] },
+        { "role" => "user", "content" => [{ "type" => "text", "text" => message }] },
       ]
     )
     expect_uploaded_output(generation, result)
@@ -87,9 +93,18 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
   end
 
   it "edits a target image after a reference image, and records all three uploaded to Cerebro" do
-    target = drawn_image("rectangle 64,64 192,192", fill: "red")
-    reference = drawn_image("circle 128,128 128,48", fill: "blue")
-    message = "Repaint the square in the first image the color of the circle in the second."
+    target = drawn_image(
+      background: "#f3ead8",
+      shapes: {
+        "rectangle 32,40 120,128" => "red", "polygon 140,224 192,136 244,224" => "#2e8b57",
+        "circle 72,196 72,172" => "#f2b705"
+      }
+    )
+    reference = drawn_image(
+      background: "#fde2e4", shapes: { "circle 128,128 128,56" => "#1f4fd1", "rectangle 0,232 256,256" => "#7a7a7a" }
+    )
+    message = "Repaint the square in the first image the color of the circle in the second, leaving the other " \
+              "shapes as they are."
 
     result, uploads = generate do
       client.generate_image(
@@ -115,7 +130,7 @@ RSpec.describe "NitroIntelligence::Client#generate_image", :e2e do
   context "with a project that masks content" do
     it "records the generation's usage and cost but none of its content, and uploads no image" do
       result, uploads = generate do
-        masked_client.generate_image(message: "A plain red square on a white background.",
+        masked_client.generate_image(message: "A small green cactus in a terracotta pot, wearing a knitted blue hat.",
                                      parameters: image_parameters)
       end
 
