@@ -674,16 +674,3 @@ Every error is a `StandardError` raised by the call that hits it.
 | `Assistants::EscalationNotOpenError` | An `EscalationResolutionError`: the thread has no open escalation with that id, because another person resolved it first or it never existed; `escalation` carries the thread's current `id` and `status`, or is `nil` |
 | `AssistantRegistry::UnknownAssistantError` | `NitroIntelligence.assistants[key]` names a key `definitions` does not configure |
 | `Assistant::ConfigurationError` | An assistant's entry lacks its `api_key` or `assistant_id` |
-
-## Subclassing
-
-> **Deprecated.** Subclassing `NitroIntelligence::Assistants` is not supported, and no new code should do it: use the public methods above. The hooks below, and `Assistants::DEFAULT_USER_ID`, each warn through `NitroIntelligence.deprecator`, and the next major release makes them private or removes them, along with this section.
-
-Until then, a subclass can rely on what follows. `super` into [`#initialize`](#initialize) takes the same arguments, and `Assistants::DEFAULT_USER_ID` is the `user_id` a client given none uses. A subclass may call four private methods, each of which warns. `Assistants` does not read threads through them, so overriding one changes nothing it does:
-
-| Method | What it does | Use instead |
-| --- | --- | --- |
-| `get_thread(thread_id:)` | Reads the thread (`GET /threads/{id}`), raising `ThreadResumptionError` with the response body when it cannot | [`#under_review`](#under_review) |
-| `interrupted?(thread)` | Whether a thread `get_thread` read is paused | [`#under_review`](#under_review), or `interrupted?` on a `RunResult` |
-| `get_thread_state(thread_id:, error: ThreadResumptionError)` | Reads the thread's state, raising `error` with the response body when it cannot | [`#thread_state`](#thread_state) |
-| `resume_run(thread_id:, assistant_id:, resume:, context:)` | Resumes the thread with `resume` as its `command.resume`, sent as given, and returns the `/runs/wait` response; raises `ThreadResumptionError` with the response body when Assistants refuses it, or the run's failure when it fails | [`#review`](#review) |

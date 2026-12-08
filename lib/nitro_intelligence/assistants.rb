@@ -48,9 +48,8 @@ module NitroIntelligence
     # -- a review environment, a local server -- still says so.
     DEFAULT_BASE_URL = "https://assistants.powerhome.ai".freeze
 
-    # @api private
     # The user threads are created for when a client is given none.
-    DEFAULT_USER = "default-user".freeze
+    DEFAULT_USER_ID = "default-user".freeze
 
     # @return [String] the Assistants deployment this client calls
     attr_reader :base_url
@@ -62,7 +61,7 @@ module NitroIntelligence
     # @param user_id [String] the user threads are created for
     # @raise [ConfigurationError] when `api_key` or `user_id` is blank. Omitting `api_key` raises
     #   Ruby's `ArgumentError` for a missing keyword instead.
-    def initialize(api_key:, base_url: nil, user_id: DEFAULT_USER)
+    def initialize(api_key:, base_url: nil, user_id: DEFAULT_USER_ID)
       raise ConfigurationError, "api_key is required" if api_key.blank?
       raise ConfigurationError, "user_id is required" if user_id.blank?
 
@@ -118,7 +117,7 @@ module NitroIntelligence
     # @return [Hash] the `GET /threads/{id}/state` response
     # @raise [ThreadStateError] when the state cannot be read
     def thread_state(thread_id:)
-      read_thread_state(thread_id:, error: ThreadStateError)
+      get_thread_state(thread_id:, error: ThreadStateError)
     end
 
     # The thread's messages as Assistants reports them, unformatted, oldest first. Each message
@@ -145,7 +144,7 @@ module NitroIntelligence
         "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
         "#under_review(thread_id:)&.tool_calls for the tool calls awaiting a reviewer's decision"
       )
-      thread_state = read_thread_state(thread_id:)
+      thread_state = get_thread_state(thread_id:)
       messages = messages_in(thread_state)
       reviewed_tool_call_ids = tool_messages(messages).map { |message| message["tool_call_id"] }
 
@@ -186,7 +185,7 @@ module NitroIntelligence
         "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
         "#under_review(thread_id:)&.tool_calls.to_a"
       )
-      PendingReview.from_thread_state(read_thread_state(thread_id:))&.tool_calls || []
+      PendingReview.from_thread_state(get_thread_state(thread_id:))&.tool_calls || []
     end
 
     # What the thread is paused on -- its tool calls or its reply -- or nil when it is not waiting
@@ -196,7 +195,7 @@ module NitroIntelligence
     # @return [PendingReview, nil]
     # @raise [ThreadStateError] when the state cannot be read
     def under_review(thread_id:)
-      PendingReview.from_thread_state(read_thread_state(thread_id:, error: ThreadStateError))
+      PendingReview.from_thread_state(get_thread_state(thread_id:, error: ThreadStateError))
     end
 
     # Resumes a paused thread with a reviewer's decision on whatever it is paused on, and returns the
@@ -289,10 +288,10 @@ module NitroIntelligence
         "#{NitroIntelligence.deprecator.deprecation_horizon}; use " \
         "#review(tool_calls:, reviewer_id:, interrupt_id:), which returns the resumed run's RunResult"
       )
-      thread = read_thread(thread_id:)
-      raise ThreadResumptionError, "Thread #{thread_id} is not in the interrupted state" unless paused?(thread)
+      thread = get_thread(thread_id:)
+      raise ThreadResumptionError, "Thread #{thread_id} is not in the interrupted state" unless interrupted?(thread)
 
-      pending_review = PendingReview.from_thread_state(read_thread_state(thread_id:))
+      pending_review = PendingReview.from_thread_state(get_thread_state(thread_id:))
 
       if pending_review.nil? || pending_review.tool_calls.empty?
         raise ThreadResumptionError, "Thread #{thread_id} has no tool calls awaiting review"
@@ -306,17 +305,17 @@ module NitroIntelligence
 
   private
 
-    def read_thread(thread_id:)
+    def get_thread(thread_id:)
       parse!(get(path: "/threads/#{thread_id}"), ThreadResumptionError)
     end
 
-    def paused?(thread)
+    def interrupted?(thread)
       thread["status"] == "interrupted"
     end
 
     # The review flows have always raised ThreadResumptionError when a state read fails, and consumers
     # rescue it as such. A plain read resumes nothing, so #thread_state asks for ThreadStateError.
-    def read_thread_state(thread_id:, error: ThreadResumptionError)
+    def get_thread_state(thread_id:, error: ThreadResumptionError)
       parse!(get(path: "/threads/#{thread_id}/state"), error)
     end
 
@@ -424,8 +423,8 @@ module NitroIntelligence
     # on the kind of review they are answering. A thread whose run is under way again is not
     # paused, whatever its state still reports.
     def pending_review!(thread_id:, kind:, interrupt_id:)
-      pending_review = paused?(read_thread(thread_id:)) &&
-                       PendingReview.from_thread_state(read_thread_state(thread_id:))
+      pending_review = interrupted?(get_thread(thread_id:)) &&
+                       PendingReview.from_thread_state(get_thread_state(thread_id:))
 
       if !pending_review || (interrupt_id.present? && pending_review.interrupt_id != interrupt_id)
         superseded!(thread_id, interrupt_id)
@@ -458,7 +457,7 @@ module NitroIntelligence
       body[:context] = context
 
       run, run_id = wait_for_run(thread_id:, body:, error: ThreadResumptionError)
-      return run unless pending_review.unapplied_resume?(run:, run_id:) { read_thread_state(thread_id:) }
+      return run unless pending_review.unapplied_resume?(run:, run_id:) { get_thread_state(thread_id:) }
 
       superseded!(thread_id, pending_review.interrupt_id, now_paused_on: PendingReview.from_run(run).interrupt_id)
     end
@@ -531,4 +530,3 @@ module NitroIntelligence
 end
 
 require "nitro_intelligence/assistants/escalations"
-require "nitro_intelligence/assistants/subclassing"

@@ -17,7 +17,7 @@ module NitroIntelligence
     class ConfigurationError < StandardError; end
 
     # @api private
-    DEFAULT_USER_ID = Assistants::DEFAULT_USER
+    DEFAULT_USER_ID = Assistants::DEFAULT_USER_ID
 
     # @api private
     # `base_url` is not among them: the client defaults it, so it cannot be missing.
