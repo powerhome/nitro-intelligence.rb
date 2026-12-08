@@ -70,22 +70,48 @@ jobs:
     # that runner: requiring approval before any outside contributor's fork PR runs workflows does.
     runs-on: [self-hosted, pac-v2]
     timeout-minutes: 15
+    env:
+      # GitHub's images ship these; the PAC runner's does not. Gems with native extensions
+      # (bigdecimal, psych) need a compiler and libyaml to install, and mini_magick, which reads
+      # generated images, shells out to ImageMagick.
+      APT_PACKAGES: build-essential libyaml-dev imagemagick
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # GitHub's images ship these; the PAC runner's does not. Gems with native extensions
-      # (bigdecimal, psych) need a compiler and libyaml to install, and mini_magick, which reads
-      # generated images, shells out to ImageMagick.
-      - name: Install build tools and ImageMagick
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends build-essential libyaml-dev imagemagick
+      # Fetching APT_PACKAGES from the Ubuntu archive takes this runner anywhere from 15 seconds to
+      # 7 minutes, so the downloaded packages are cached. The key fingerprints the runner image's
+      # installed packages, so a new image gets a fresh set resolved against it.
+      - name: Fingerprint the runner image's packages
+        id: image
+        run: echo "packages=$(dpkg-query -W -f '${Package}=${Version}\n' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
-      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: apt-cache
         with:
-          ruby-version: "3.4.13"
+          path: ~/apt-packages
+          key: e2e-apt-${{ steps.image.outputs.packages }}-${{ env.APT_PACKAGES }}
+
+      # Both paths install from the downloaded files, so the one a cache hit takes runs on every job.
+      - name: Install build tools and ImageMagick
+        env:
+          CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
+        run: |
+          if [ "$CACHE_HIT" != "true" ]; then
+            mkdir -p ~/apt-packages
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends --download-only \
+              -o Dir::Cache::Archives="$HOME/apt-packages" $APT_PACKAGES
+            # apt leaves its lock and partial-download directory there, owned by root, which would
+            # stop the cache from saving.
+            sudo rm -rf ~/apt-packages/lock ~/apt-packages/partial
+          fi
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ~/apt-packages/*.deb
+
+      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        with:
+          ruby-version: "4.0.10"
           bundler-cache: true
 
       # Tells a runner that cannot reach the gateway apart from a failing spec. The gateway is served
@@ -109,22 +135,65 @@ jobs:
   # A failure on main, from the weekday run, a push or a manual run, has no PR to show it on, and
   # GitHub notifies only whoever last edited the schedule. It is reported in an issue for the
   # repository's owners instead, one at a time: a further failure comments on the open one. A manual
-  # run of another branch reports nothing, since its failure says nothing of main.
+  # run of another branch reports nothing, since its failure says nothing of main. A new issue goes
+  # straight into the Nitro Intelligence project's Backlog at P0, skipping triage, since main is
+  # broken and the suite stands in for every consumer of the gateway.
+  #
+  # Only issues the Actions bot opened are the failure issue, so a person's issue that happens to
+  # share the title is never commented on, placed or closed.
   report:
     name: Report a failure on main
     needs: gateway
     if: failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Reports run one at a time, so two failing runs, such as the weekday run and a push, cannot both
-    # find no open issue and each open one. GitHub keeps one report waiting and cancels any older one
-    # waiting behind it, which loses only a comment on the issue the running report opens or updates.
+    # find no open issue and each open one. Every report and close waits its turn in the queue rather
+    # than replacing the one waiting before it, since the one replaced could be the newest result, and
+    # the check for a newer result would then leave that result unreported.
     concurrency:
       group: e2e-failure-report
       cancel-in-progress: false
+      queue: max
     permissions:
+      actions: read
       issues: write
     steps:
+      # The lock serializes reports in the order they reach it, not the order their runs started, so
+      # a run that finished testing after a newer one could otherwise overwrite the newer result.
+      # A newer run on main whose suite has finished, passing or failing, reports in this run's place.
+      - name: Check for a newer result on main
+        id: newer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SUITE_JOB: Inference gateway
+        run: |
+          set -euo pipefail
+          # Newer runs are matched by the suite job's name, so a rename must fail here rather than
+          # match nothing and silently stop the check. Each lookup is assigned on its own, so a failed
+          # one stops the job instead of reading as no match.
+          suite_jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name == env.SUITE_JOB)] | length')
+          if [ "$suite_jobs" = 0 ]; then
+            echo "::error::This run has no \"$SUITE_JOB\" job; set SUITE_JOB to the suite job's name."
+            exit 1
+          fi
+          newer=$(gh run list --workflow e2e.yml --branch main --limit 50 --json databaseId,number,event \
+            --jq 'map(select(.number > (env.RUN_NUMBER | tonumber) and .event != "pull_request")) | .[].databaseId')
+          for id in $newer; do
+            conclusion=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
+              --jq '.jobs[] | select(.name == env.SUITE_JOB) | .conclusion // empty')
+            if [ "$conclusion" = success ] || [ "$conclusion" = failure ]; then
+              echo "::notice::Run $id, newer than this one, has already tested main ($conclusion) and reports instead."
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+
       - name: Open or update the failure issue
+        id: issue
+        if: steps.newer.outputs.superseded != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -132,14 +201,202 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EVENT: ${{ github.event_name }}
         run: |
-          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
-            --jq "map(select(.title == env.TITLE)) | first | .number // empty")
-          if [ -n "$number" ]; then
+          set -euo pipefail
+          # The open issue's URL comes from the same lookup as its number, so a failed lookup stops the
+          # job rather than leaving the URL empty and skipping the project steps. The issues API reads
+          # the issues as they are; search can lag behind and still list an issue that was just closed.
+          open=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | "\(.number) \(.html_url)"')
+          open=${open%%$'\n'*}
+          if [ -n "$open" ]; then
+            read -r number url <<<"$open"
             gh issue comment "$number" --body "It failed again, on a $EVENT run: $RUN_URL"
+            echo "url=$url" >> "$GITHUB_OUTPUT"
           else
-            gh issue create --title "$TITLE" --body "The end-to-end suite against the real inference gateway and Cerebro failed on main, on a $EVENT run: $RUN_URL
+            url=$(gh issue create --title "$TITLE" --body "The end-to-end suite against the real inference gateway and Cerebro failed on main, on a $EVENT run: $RUN_URL
 
-          A failure here, with no change to this repository, usually means the gateway or Cerebro changed in a way that breaks this client. Close this issue once it passes again.
+          A failure here, with no change to this repository, usually means the gateway or Cerebro changed in a way that breaks this client. The next run that passes on main closes this issue.
 
-          cc @powerhome/metal-men"
+          cc @powerhome/metal-men")
+            echo "url=$url" >> "$GITHUB_OUTPUT"
           fi
+
+      # An issue opened with the job's own token triggers no workflow, so the project workflow never
+      # sees it; this adds it instead, with the project App that workflow uses. Every failing run
+      # checks the open issue, so one whose placement failed is placed by the next failure. Only a
+      # field with no value is set: Status and Priority that people have set are left as they are,
+      # except a Status of Done, which an issue reopened after main passed would otherwise keep.
+      - name: Mint project App token
+        id: app-token
+        if: steps.issue.outputs.url
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GH_PROJECT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_PROJECT_APP_PRIVATE_KEY }}
+          owner: powerhome
+          permission-issues: read
+          permission-organization-projects: write
+
+      - name: Put the issue in the project's Backlog at P0
+        if: steps.issue.outputs.url
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_URL: ${{ steps.issue.outputs.url }}
+        run: |
+          set -euo pipefail
+          project=$(gh api graphql \
+            -f query='query { organization(login: "powerhome") { projectV2(number: 18) { id status: field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } } priority: field(name: "Priority") { ... on ProjectV2SingleSelectField { id options { id name } } } } } }' \
+            --jq '.data.organization.projectV2')
+          project_id=$(jq -r '.id' <<<"$project")
+          issue=$(gh api graphql \
+            -f query='query($url: URI!) { resource(url: $url) { ... on Issue { id projectItems(first: 50) { nodes { id project { id } status: fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } priority: fieldValueByName(name: "Priority") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } } } }' \
+            -f url="$ISSUE_URL" --jq '.data.resource')
+          item=$(jq -c --arg project "$project_id" '.projectItems.nodes[] | select(.project.id == $project)' <<<"$issue")
+          if [ -z "$item" ]; then
+            item=$(gh api graphql \
+              -f query='mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } } }' \
+              -f project="$project_id" -f content="$(jq -r '.id' <<<"$issue")" --jq '.data.addProjectV2ItemById.item')
+          fi
+          item_id=$(jq -r '.id' <<<"$item")
+          # set_option FIELD OPTION [STALE]: sets FIELD to OPTION unless it already has a value other
+          # than STALE.
+          set_option() {
+            local current field_id option_id
+            current=$(jq -r --arg field "$1" '.[$field].name // empty' <<<"$item")
+            if [ -n "$current" ] && [ "$current" != "${3:-}" ]; then
+              return
+            fi
+            field_id=$(jq -r --arg field "$1" '.[$field].id' <<<"$project")
+            option_id=$(jq -r --arg field "$1" --arg name "$2" '.[$field].options[] | select(.name == $name) | .id' <<<"$project")
+            if [ -z "$option_id" ]; then
+              echo "::error::The project's $1 field has no \"$2\" option."
+              exit 1
+            fi
+            gh api graphql \
+              -f query='mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) { projectV2Item { id } } }' \
+              -f project="$project_id" -f item="$item_id" -f field="$field_id" -f option="$option_id" > /dev/null
+          }
+          set_option status Backlog Done
+          set_option priority P0
+          echo "$ISSUE_URL is in the project, with any unset Status and Priority set to Backlog and P0"
+
+  # The open failure issue stays open until a run on main passes, and that run closes it, so the issue
+  # always says whether main is broken. It shares the report's concurrency group, so a pass and a
+  # failure never race on the same issue, and it makes the same check for a newer result, so a pass
+  # that finished after a newer failure leaves that failure's issue open.
+  resolve:
+    name: Close the failure issue once main passes
+    needs: gateway
+    if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: e2e-failure-report
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Check for a newer result on main
+        id: newer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SUITE_JOB: Inference gateway
+        run: |
+          set -euo pipefail
+          # Newer runs are matched by the suite job's name, so a rename must fail here rather than
+          # match nothing and silently stop the check. Each lookup is assigned on its own, so a failed
+          # one stops the job instead of reading as no match.
+          suite_jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" --jq '[.jobs[] | select(.name == env.SUITE_JOB)] | length')
+          if [ "$suite_jobs" = 0 ]; then
+            echo "::error::This run has no \"$SUITE_JOB\" job; set SUITE_JOB to the suite job's name."
+            exit 1
+          fi
+          newer=$(gh run list --workflow e2e.yml --branch main --limit 50 --json databaseId,number,event \
+            --jq 'map(select(.number > (env.RUN_NUMBER | tonumber) and .event != "pull_request")) | .[].databaseId')
+          for id in $newer; do
+            conclusion=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
+              --jq '.jobs[] | select(.name == env.SUITE_JOB) | .conclusion // empty')
+            if [ "$conclusion" = success ] || [ "$conclusion" = failure ]; then
+              echo "::notice::Run $id, newer than this one, has already tested main ($conclusion) and reports instead."
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+
+      - name: Find the failure issue
+        id: issue
+        if: steps.newer.outputs.superseded != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: The end-to-end suite is failing on main
+        run: |
+          set -euo pipefail
+          # The issues API, not search, for the same reason as in report.
+          open=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | "\(.number) \(.html_url)"')
+          open=${open%%$'\n'*}
+          if [ -n "$open" ]; then
+            read -r number url <<<"$open"
+            printf 'number=%s\nurl=%s\n' "$number" "$url" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Closing the issue with the job's own token triggers no workflow either, so the project
+      # workflow never moves it to Done, and the project's own close automation is off. This moves it,
+      # with the same App, if it is on the project. It moves it before closing it: a run that fails to
+      # move it leaves it open, and the next run that passes, which only looks at open issues, retries.
+      - name: Mint project App token
+        id: app-token
+        if: steps.issue.outputs.url
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GH_PROJECT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.GH_PROJECT_APP_PRIVATE_KEY }}
+          owner: powerhome
+          permission-issues: read
+          permission-organization-projects: write
+
+      - name: Move the issue to Done in the project
+        if: steps.issue.outputs.url
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ISSUE_URL: ${{ steps.issue.outputs.url }}
+        run: |
+          set -euo pipefail
+          project=$(gh api graphql \
+            -f query='query { organization(login: "powerhome") { projectV2(number: 18) { id status: field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } } } } }' \
+            --jq '.data.organization.projectV2')
+          project_id=$(jq -r '.id' <<<"$project")
+          item_id=$(gh api graphql \
+            -f query='query($url: URI!) { resource(url: $url) { ... on Issue { projectItems(first: 50) { nodes { id project { id } } } } } }' \
+            -f url="$ISSUE_URL" --jq '.data.resource.projectItems.nodes' \
+            | jq -r --arg project "$project_id" '.[] | select(.project.id == $project) | .id')
+          if [ -z "$item_id" ]; then
+            echo "$ISSUE_URL is not in the project; nothing to move"
+            exit 0
+          fi
+          field_id=$(jq -r '.status.id' <<<"$project")
+          option_id=$(jq -r '.status.options[] | select(.name == "Done") | .id' <<<"$project")
+          if [ -z "$option_id" ]; then
+            echo "::error::The project's Status field has no \"Done\" option."
+            exit 1
+          fi
+          gh api graphql \
+            -f query='mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) { projectV2Item { id } } }' \
+            -f project="$project_id" -f item="$item_id" -f field="$field_id" -f option="$option_id" > /dev/null
+          echo "$ISSUE_URL is Done in the project"
+
+      - name: Close the failure issue
+        if: steps.issue.outputs.url
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ steps.issue.outputs.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          gh issue close "$NUMBER" --reason completed --comment "It passes again, on a $EVENT run: $RUN_URL"

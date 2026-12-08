@@ -2,6 +2,28 @@ require "spec_helper"
 require "timeout"
 
 RSpec.describe NitroIntelligence do
+  describe ".deprecator" do
+    around do |example|
+      original = described_class.instance_variable_get(:@deprecator)
+      described_class.instance_variable_set(:@deprecator, nil)
+      example.run
+    ensure
+      described_class.instance_variable_set(:@deprecator, original)
+    end
+
+    it "gives the major after the gem's own version as the horizon" do
+      stub_const("NitroIntelligence::VERSION", "4.4.0")
+
+      expect(described_class.deprecator.deprecation_horizon).to eq("5.0")
+    end
+
+    it "moves the horizon on when a major release ships" do
+      stub_const("NitroIntelligence::VERSION", "5.0.0")
+
+      expect(described_class.deprecator.deprecation_horizon).to eq("6.0")
+    end
+  end
+
   describe ".project_client_registry" do
     around do |example|
       original = described_class.instance_variable_get(:@project_client_registry)
