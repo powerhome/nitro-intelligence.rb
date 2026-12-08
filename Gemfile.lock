@@ -253,6 +253,7 @@ PLATFORMS
 DEPENDENCIES
   license_finder (= 7.2.1)
   nitro_intelligence!
+  prism (= 2.1.0)
   rspec (= 3.13.2)
   rubocop-powerhome (= 0.9.0)
   webmock (= 4.3.0)
