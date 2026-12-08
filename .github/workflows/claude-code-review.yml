@@ -122,6 +122,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+        # Unlike the default shell, this sets pipefail, so a failed request stops the step.
+        shell: bash
         run: |
           diff=$(gh pr diff "$PR" --repo "$GITHUB_REPOSITORY" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | sha256sum | cut -c1-16)
           echo "diff=$diff" >> "$GITHUB_OUTPUT"
@@ -152,7 +154,7 @@ jobs:
 
             Your earlier reviews of this PR are in `.changelog-review/earlier-reviews.md`; ignore the PR's comments, which anyone can write. If the earlier reviews cover every release up to the new version, return an empty `body`. When Renovate has since moved the PR to a newer version, cover only the releases they didn't.
 
-            Otherwise return the review as `body`, in Markdown with no heading, for a later step to post. Start it with one line naming each package and the range of versions whose release notes you read. For each relevant item, quote or link it, name the file in this repository it touches, and say what, if anything, to do about it, most important first. If nothing is relevant, say so in one line. Say which versions' release notes you couldn't find.
+            Otherwise return the review as `body`, in Markdown with no heading and under 50,000 characters, for a later step to post. Start it with one line naming each package and the range of versions whose release notes you read. For each relevant item, quote or link it, name the file in this repository it touches, and say what, if anything, to do about it, most important first. If nothing is relevant, say so in one line. Say which versions' release notes you couldn't find.
           claude_args: >-
             --allowed-tools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh release list:*),Bash(gh release view:*),WebFetch(domain:github.com),WebFetch(domain:raw.githubusercontent.com)"
             --json-schema '{"type":"object","properties":{"body":{"type":"string"}},"required":["body"]}'
@@ -164,12 +166,19 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           OUTPUT: ${{ steps.review.outputs.structured_output }}
           DIFF: ${{ steps.earlier.outputs.diff }}
+        shell: bash
         run: |
           body=$(jq -r '.body // ""' <<<"$OUTPUT")
           if [ -z "${body//[[:space:]]/}" ]; then
             echo "Nothing new since the earlier reviews."
             exit 0
           fi
-          # GitHub caps a comment at 65,536 characters.
-          printf '### Changelog review\n\n%s\n\n<!-- changelog-review diff=%s -->\n' "${body:0:60000}" "$DIFF" > "$RUNNER_TEMP/review.md"
+          marker="<!-- changelog-review diff=$DIFF -->"
+          # GitHub caps a comment at 65,536 characters. A cut review leaves out the marker, so the
+          # next run reviews these changes again.
+          if [ "${#body}" -gt 60000 ]; then
+            body="${body:0:60000}"$'\n\n'"_This review was cut at 60,000 characters, so the next run reviews these changes again._"
+            marker=""
+          fi
+          printf '### Changelog review\n\n%s\n\n%s\n' "$body" "$marker" > "$RUNNER_TEMP/review.md"
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/review.md"
