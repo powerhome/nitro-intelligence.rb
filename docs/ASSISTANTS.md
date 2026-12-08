@@ -88,20 +88,28 @@ assistant.review(thread_id:, reviewer_id: "jane@example.com", interrupt_id: draf
 # => raises ThreadResumptionError: Invalid review action `respond` for the reply; allowed: approve, edit, reject
 ```
 
+## Upgrading to 5.0
+
+5.0 removes every call 4.x deprecated. Each one, on `Assistants` and on `Assistant`, has a replacement that has been available since 4.0:
+
+| Removed | Use instead |
+| --- | --- |
+| `#await_run` | [`#run`](#run)`(...).reply`. `#run` also reports a pause and the delivery |
+| `#tool_calls_under_review` | [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`, which raises `ThreadStateError` rather than `ThreadResumptionError` when the state cannot be read |
+| `#tool_calls_pending_review` | [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`, which reports only the held calls, the ones a reviewer has to decide, not every call still waiting to run |
+| `#review_tool_calls` | [`#review`](#review)`(tool_calls:, reviewer_id:, interrupt_id:)`, which takes the same reviews, requires a reviewer and returns the resumed run's `RunResult` |
+
+`#review` also reports a resume Assistants refuses because the thread is no longer paused as `ReviewSupersededError`, where `#review_tool_calls` raised a `ThreadResumptionError` carrying the response body.
+
+5.0 also removes the hooks 4.x documented for subclassing `NitroIntelligence::Assistants`. `resume_run` is gone, and `get_thread`, `interrupted?` and `get_thread_state` are ordinary private methods that may change in any release. Subclassing `Assistants` is not supported: call [`#thread_state`](#thread_state), [`#under_review`](#under_review), [`#run`](#run) and [`#review`](#review) instead.
+
 ## Upgrading to 4.0
 
-4.0 replaces the reply-only calls with ones that report what a run is waiting on. The old ones still work, warn through `NitroIntelligence.deprecator` (registered with a Rails application's deprecators, so `config.active_support` deprecation settings apply), and are removed in the next major release:
-
-| Deprecated | Use instead |
-| --- | --- |
-| [`#await_run`](#await_run) | [`#run`](#run)`(...).reply`; `#run` also reports a pause and the delivery |
-| [`#tool_calls_under_review`](#tool_calls_under_review) | [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a` |
-| [`#tool_calls_pending_review`](#tool_calls_pending_review) | [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`: only the held calls, the ones a reviewer has to decide |
-| [`#review_tool_calls`](#review_tool_calls) | [`#review`](#review)`(tool_calls:, reviewer_id:, interrupt_id:)`, which returns the resumed run's `RunResult` |
+4.0 replaces the reply-only calls with ones that report what a run is waiting on. 4.x deprecates the old ones, and 5.0 removes them: [Upgrading to 5.0](#upgrading-to-50) lists each with its replacement.
 
 What to change depends on what the assistant is set up for:
 
-- **Every caller.** `#await_run` (and so `run(...).reply`) returns `nil` when the run paused for review or ended without a reply, where it returned the last message's content: a draft awaiting review, a tool-calling turn's working text, or `""`. Handle `nil`, and do not send anything in its place. A reply given as content blocks is now its joined text, not the Array. `ThreadResumptionError` messages raised by [`#review`](#review), and its validation errors, are plain text, not a JSON response body: do not parse them as JSON. Then move to the replacements above.
+- **Every caller.** `#await_run` (and so `run(...).reply`) returns `nil` when the run paused for review or ended without a reply, where it returned the last message's content: a draft awaiting review, a tool-calling turn's working text, or `""`. Handle `nil`, and do not send anything in its place. A reply given as content blocks is now its joined text, not the Array. `ThreadResumptionError` messages raised by [`#review`](#review), and its validation errors, are plain text, not a JSON response body: do not parse them as JSON. Then move to the replacements [Upgrading to 5.0](#upgrading-to-50) lists.
 - **Before turning reply review on.** Call [`#run`](#run) and check `interrupted?`. Show the reviewer `review.reply.content` and keep `review.interrupt_id` with it, or read the pause later with [`#under_review`](#under_review). Resume with `#review(reply:, reviewer_id:, interrupt_id:)`, which requires the `interrupt_id` the reviewer was shown, and rescue `ReviewSupersededError`: the customer wrote again, or another reviewer decided first, and the draft the reviewer read is gone.
 - **Before turning a delivery tool on.** Stop sending the reply yourself, or the customer gets it twice: the reply `#run` and `#review` return is for display and records. Read `result.delivery&.status` and alert someone when it is `"failed"`, or `"pending"` on a finished run.
 - **Code that builds or inspects resume payloads.** Resumes are keyed by the interrupt they answer, `command.resume = {"<interrupt id>" => {"decisions" => [...]}}`.
@@ -127,7 +135,7 @@ assistants = NitroIntelligence::Assistants.new(
 
 Initializes a thread if needed, seeds it with the prior messages in the conversation, sends the latest message to the agent, and waits for the run to end or to pause for review. Returns a `NitroIntelligence::RunResult`.
 
-This is the main entry point when the host application wants to continue a thread. It replaces [`#await_run`](#await_run), which is `run(...).reply`.
+This is the main entry point when the host application wants to continue a thread.
 
 | `RunResult` | What it is |
 | --- | --- |
@@ -150,7 +158,7 @@ A run pauses on its tool calls or on its reply, never both at once, and `review`
 
 | `PendingReview` | Present when the run paused on | Fields |
 | --- | --- | --- |
-| `tool_calls` | Tool calls the assistant holds for review | As [`#tool_calls_under_review`](#tool_calls_under_review) reports them; `[]` otherwise |
+| `tool_calls` | Tool calls the assistant holds for review | Each with `previous_message_id`, `id`, `name`, `args` and the `allowed_decisions` a reviewer may take on it, in the order the platform wants decisions for them; `[]` otherwise |
 | `reply` | The run's reply, when the assistant reviews replies (`__reply__`) | `content` (the draft), `allowed_decisions` (from `approve`, `edit` and `reject`), `description`, `interrupt_id`; `nil` otherwise |
 
 `review.kind` is `:tool_calls` or `:reply`, and `review.interrupt_id` identifies the pause; pass it back to [`#review`](#review) so a superseded review is refused.
@@ -207,39 +215,6 @@ A run that pauses for review is not a failure: `interrupted?` is true, `reply` i
 3. `POST /threads/:thread_id/state` seeds the thread with the earlier messages.
 
 Because `ifExists` is `raise`, Assistants answers with a `409` when the thread is already there. That is not treated as an error — it means the thread is already under way, so the seeding step is skipped and the run proceeds against the state the thread's earlier runs have built up. Seeding only ever happens once, when the thread is first created; a thread whose conversation consists of a single message has nothing to seed and skips step 3 as well.
-
-## `#await_run`
-
-> **Deprecated** in 4.0, and removed in the next major release. Use [`#run`](#run)`(...).reply`.
-
-[`#run`](#run)'s reply: initializes a thread if needed, seeds it with the prior messages in the conversation, sends the latest message to the agent, and waits for the run to end or pause.
-
-Use it when the host application only wants the assistant's reply. Returns `nil` whenever the run paused for review, never the draft awaiting it, and when the run ended without a reply. When the assistant has a delivery tool, the platform has already sent the reply it returns: do not send it again.
-
-### Usage example
-
-```ruby
-assistants = NitroIntelligence.assistants
-
-messages = [
-  { role: "user", content: "Hello" },
-  { role: "assistant", content: "Hi there!" },
-  { role: "user", content: "How are you?" }
-]
-
-content = assistants.await_run(
-  thread_id: "thread-456",
-  assistant_id: "assistant-789",
-  messages: messages,
-  context: { key: "value" }
-)
-```
-
-### Response example
-
-```json
-"I'm doing well, thank you!"
-```
 
 ## `#thread_state`
 
@@ -312,91 +287,6 @@ messages = assistants.thread_messages(thread_id: "thread-456")
 ]
 ```
 
-## `#tool_calls_pending_review`
-
-> **Deprecated** in 4.0, and removed in the next major release. Use [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`, which reports only the calls a reviewer has to decide.
-
-Returns every tool call in a thread that has no result yet, across every AI message that made one.
-
-That is not the same as the set a reviewer may decide on. A tool the assistant is not configured to interrupt on is auto-approved and runs as soon as the thread resumes, so one AI message can mix calls the interrupt is holding with calls that are only waiting to be executed — and both are reported here. A review interface driven from this list offers decisions on calls the interrupt does not hold, and [`#review_tool_calls`](#review_tool_calls) then refuses the whole submission; [`#tool_calls_under_review`](#tool_calls_under_review) reports exactly what may be reviewed.
-
-Each pending tool call has a reference to its `previous_message_id`, which points at the message immediately before the tool-call attempt, which lets clients rebuild the conversation context up until that tool call, allowing reviewers to better judge the sequence of events.
-
-### Usage example
-
-```ruby
-assistants = NitroIntelligence.assistants
-
-tool_calls = assistants.tool_calls_pending_review(
-  thread_id: "thread-456"
-)
-```
-
-### Response example
-
-```json
-[
-  {
-    "previous_message_id": "communication-1",
-    "id": "tool_call_id_1",
-    "name": "lookup_account",
-    "args": {}
-  },
-  {
-    "previous_message_id": "communication-1",
-    "id": "tool_call_id_2",
-    "name": "lookup_orders",
-    "args": {
-      "status": "open"
-    }
-  },
-  {
-    "previous_message_id": "communication-2",
-    "id": "tool_call_id_3",
-    "name": "lookup_invoices",
-    "args": {
-      "limit": 5
-    }
-  }
-]
-```
-
-## `#tool_calls_under_review`
-
-> **Deprecated** in 4.0, and removed in the next major release. Use [`#under_review`](#under_review)`(thread_id:)&.tool_calls.to_a`.
-
-Returns the tool calls the thread's interrupt is holding, in the order the platform wants decisions for them, each with the `allowed_decisions` a reviewer may take on it. Empty when the thread is not waiting on a review, or is paused on its reply; [`#under_review`](#under_review) reports either. It reads the same as `under_review(...)&.tool_calls || []`, except that it raises `ThreadResumptionError` rather than `ThreadStateError`.
-
-A tool the assistant is not configured to interrupt on runs without review, so one AI message can mix calls under review with calls that are only waiting to be executed. This reports the former; [`#tool_calls_pending_review`](#tool_calls_pending_review) reports both. Only the calls reported here may be passed to [`#review_tool_calls`](#review_tool_calls), and every one of them has to be.
-
-Raises `ThreadResumptionError` when the thread state cannot be fetched, as [`#tool_calls_pending_review`](#tool_calls_pending_review) does, and when the interrupt holds an action for which the thread carries no matching tool call.
-
-### Usage example
-
-```ruby
-assistants = NitroIntelligence.assistants
-
-tool_calls = assistants.tool_calls_under_review(
-  thread_id: "thread-456"
-)
-```
-
-### Response example
-
-```json
-[
-  {
-    "previous_message_id": "communication-1",
-    "id": "tool_call_id_2",
-    "name": "send_invoice",
-    "args": {
-      "amount": 100
-    },
-    "allowed_decisions": ["approve", "reject"]
-  }
-]
-```
-
 ## `#under_review`
 
 Returns what the thread is paused on, as the `review` of a [`#run`](#run) reports it -- its tool calls or its reply -- or `nil` when the thread is not waiting on a review. Use it to show a reviewer the pending review later, away from the run that paused.
@@ -422,7 +312,7 @@ Resumes a paused thread with a reviewer's decision on whatever it is paused on, 
 | Reply | `reply:`, one review hash | `approve` keeps the draft as written | — |
 | | | `edit` replaces it, under the same message id | `content`, required |
 | | | `reject` removes it, and the run ends with no reply | `message`, optional: a reason recorded in Cerebro, never shown to the model |
-| Tool calls | `tool_calls:`, one review per held call | As [`#review_tool_calls`](#review_tool_calls) takes them | |
+| Tool calls | `tool_calls:`, one review per held call | See [Tool call reviews](#tool-call-reviews) | |
 
 The action must be one of the pause's `allowed_decisions`. A reply allows what the assistant's prompt config lists for `__reply__`, from `approve`, `edit` and `reject`; `respond` is never offered for a reply. A review naming an action that is not allowed, or missing a field it needs, raises `ThreadResumptionError` before anything is sent, as does a reply review sent to a thread paused on tool calls, and the other way round.
 
@@ -462,7 +352,22 @@ The check and the resume are separate requests, so the thread can move on betwee
 
 The resumed run can pause again: a run whose tool calls were just decided may go on to hold its reply. Read the returned result as you would [`#run`](#run)'s.
 
-`context` is sent with the resumed run, as for [`#run`](#run).
+`context` is sent with the resumed run, as for [`#run`](#run). Pass the `prompt_variables` the assistant's prompt needs if the resumed run has to render it again.
+
+### Tool call reviews
+
+`tool_calls:` takes one review per tool call the pause holds: a hash keyed by tool call id, as [`#under_review`](#under_review) reports them, or a list of reviews that each carry their tool call's `id`. Each names an `action`, which must be one the pause allows for that tool:
+
+| `action` | What it does | Fields |
+| --- | --- | --- |
+| `approve` | Runs the call as the model asked | — |
+| `edit` | Runs the call with the reviewer's arguments | `args`, merged over the arguments the model asked for |
+| `reject` | Skips the call; the model sees a fixed, neutral notice | `message`, optional: a reason recorded in Cerebro, never shown to the model |
+| `respond` | Skips the call and returns the message to the model as the tool's result | `message`, required |
+
+An `edit` merges by top-level argument name: each argument the reviewer supplies replaces the model's value for it outright — a nested object is not merged into — and every argument left out keeps the value the model sent.
+
+A tool the assistant is not configured to interrupt on runs without review, so one AI message can mix held calls with calls that are only waiting to be executed. Only the held calls may be reviewed, and every one of them has to be. Which actions are allowed for a tool is configured on the assistant's prompt, in Cerebro, and published on the interrupt. A review naming an action the pause does not allow raises `Assistants::ThreadResumptionError` before anything is sent, as does a review that omits one of the held calls, edits an argument the call does not have, or leaves out a message `respond` needs.
 
 ### Usage example
 
@@ -598,65 +503,6 @@ Closes the conversation for good: the thread refuses every run after it. Takes `
 assistant.close_escalation(thread_id:, escalation_id: escalation.id, reviewer_id: "jane@sunbeam.example")
 ```
 
-## `#review_tool_calls`
-
-> **Deprecated** in 4.0, and removed in the next major release. Use [`#review`](#review)`(tool_calls:, reviewer_id:, interrupt_id:)`.
-
-Resumes an interrupted thread after a human has reviewed the tool calls it is holding.
-
-This method fetches the thread to confirm its `status` is still `interrupted`, loads the current thread state, validates the reviews against the interrupt, and resumes the run with one decision per tool call awaiting review.
-
-Reviews are keyed by tool call id, as returned by [`#tool_calls_under_review`](#tool_calls_under_review), or given as a list of reviews that each carry their tool call's `id`. Each names an `action`, which must be one the interrupt allows for that tool:
-
-| `action` | What it does | Fields |
-| --- | --- | --- |
-| `approve` | Runs the call as the model asked | — |
-| `edit` | Runs the call with the reviewer's arguments | `args`, merged over the arguments the model asked for |
-| `reject` | Skips the call; the model sees a fixed, neutral notice | `message`, optional: a reason recorded in Cerebro, never shown to the model |
-| `respond` | Skips the call and returns the message to the model as the tool's result | `message`, required |
-
-An `edit` merges by top-level argument name: each argument the reviewer supplies replaces the model's value for it outright — a nested object is not merged into — and every argument left out keeps the value the model sent.
-
-Which actions are allowed for a tool is configured on the assistant's prompt, in Cerebro, and published on the interrupt. A review naming an action the interrupt does not allow raises `Assistants::ThreadResumptionError` before anything is sent, as does a review that omits one of the tool calls under review, edits an argument the call does not have, or leaves out a message `respond` needs.
-
-### Usage example
-
-```ruby
-assistants = NitroIntelligence.assistants
-
-assistants.review_tool_calls(
-  thread_id: "thread-456",
-  assistant_id: "assistant-789",
-  tool_calls: {
-    "tool_call_id_1" => {
-      "action" => "approve"
-    },
-    "tool_call_id_2" => {
-      "action" => "edit",
-      "args" => {
-        "arg_1" => "new value"
-      }
-    },
-    "tool_call_id_3" => {
-      "action" => "reject",
-      "message" => "That is the wrong account"
-    }
-  }
-)
-```
-
-`context` is optional and is sent with the resumed run, exactly as it is for [`#run`](#run). Pass the `prompt_variables` the assistant's prompt needs if the resumed run has to render it again.
-
-`reviewer_id` and `reviewed_at` are optional. Given a `reviewer_id`, the resume run's `config.metadata` carries both, as [`#review`](#review) sends them (`reviewed_at` is now unless given), and the platform records the reviewer from it; without one, neither is sent.
-
-This method is a thin wrapper over the resume [`#review`](#review) sends for `tool_calls:`. It keys the resume by the interrupt it read, so it never decides a pause that appeared in between, and when the resumed run shows it decided nothing it raises `ReviewSupersededError` (a `ThreadResumptionError`). Unlike `#review`, it does not translate Assistants refusing the resume because the thread is no longer paused: that is raised as before, a `ThreadResumptionError` whose message is the response body. `#review` with `tool_calls:` takes the same reviews, requires a reviewer, also checks an `interrupt_id` before resuming, and returns the resumed run's result.
-
-### Response
-
-Returns `nil` when the thread is resumed successfully.
-
-Raises `ThreadResumptionError` when the resumed run fails.
-
 ## Errors
 
 Every error is a `StandardError` raised by the call that hits it.
@@ -667,21 +513,10 @@ Every error is a `StandardError` raised by the call that hits it.
 | `Assistants::ThreadInitializationError` | [`#run`](#run) cannot create or seed a new thread, or the assistant has no graph; the message is the response body |
 | `Assistants::RunError` | [`#run`](#run) is given no messages, Assistants rejects the run, or the run fails (see [Run errors](#run-errors)) |
 | `Assistants::ThreadStateError` | A thread's state cannot be read by [`#thread_state`](#thread_state), [`#thread_messages`](#thread_messages) or [`#under_review`](#under_review); the message is the response body |
-| `Assistants::ThreadResumptionError` | A review cannot be applied (see [`#review`](#review) and [`#review_tool_calls`](#review_tool_calls)) |
+| `Assistants::ThreadResumptionError` | A review cannot be applied (see [`#review`](#review)) |
 | `Assistants::ReviewSupersededError` | A `ThreadResumptionError`: the thread is no longer paused on the review answered |
 | `Assistants::ThreadEscalatedError` | A `RunError`: [`#run`](#run) is refused because the thread is escalated to a person; `escalation` carries the escalation's summary (see [Escalations](#escalations)) |
 | `Assistants::EscalationResolutionError` | Assistants refuses [`#hand_back_escalation`](#hand_back_escalation) or [`#close_escalation`](#close_escalation), as it does a malformed one; the message is the response body |
 | `Assistants::EscalationNotOpenError` | An `EscalationResolutionError`: the thread has no open escalation with that id, because another person resolved it first or it never existed; `escalation` carries the thread's current `id` and `status`, or is `nil` |
 | `AssistantRegistry::UnknownAssistantError` | `NitroIntelligence.assistants[key]` names a key `definitions` does not configure |
 | `Assistant::ConfigurationError` | An assistant's entry lacks its `api_key` or `assistant_id` |
-
-## Subclassing
-
-Prefer the public methods above to subclassing. These hooks are public only because nitro-web's VCA client already subclasses `NitroIntelligence::Assistants` to speak its own review protocol, and they are to be retired once it no longer needs to ([#185](https://github.com/powerhome/nitro-intelligence.rb/issues/185)). Until then, a subclass can rely on what follows. `super` into [`#initialize`](#initialize) takes the same arguments, and `Assistants::DEFAULT_USER_ID` is the `user_id` a client given none uses. A subclass may call four private methods, which are part of the public API for subclasses:
-
-| Method | What it does |
-| --- | --- |
-| `get_thread(thread_id:)` | Reads the thread (`GET /threads/{id}`), raising `ThreadResumptionError` with the response body when it cannot |
-| `interrupted?(thread)` | Whether a thread `get_thread` read is paused |
-| `get_thread_state(thread_id:, error: ThreadResumptionError)` | Reads the thread's state, raising `error` with the response body when it cannot |
-| `resume_run(thread_id:, assistant_id:, resume:, context:)` | Resumes the thread with `resume` as its `command.resume`, sent as given, and returns the `/runs/wait` response; raises `ThreadResumptionError` with the response body when Assistants refuses it, or the run's failure when it fails |
