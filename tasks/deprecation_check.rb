@@ -39,7 +39,10 @@ module DeprecationCheck
     raise "git ls-tree #{ref} failed" unless $CHILD_STATUS.success?
 
     paths.split("\n").grep(/\.rb\z/).to_h do |path|
-      [path, IO.popen(["git", "show", "#{ref}:#{path}"], &:read)]
+      source = IO.popen(["git", "show", "#{ref}:#{path}"], &:read)
+      raise "git show #{ref}:#{path} failed" unless $CHILD_STATUS.success?
+
+      [path, source]
     end
   end
 
@@ -84,9 +87,11 @@ module DeprecationCheck
       @singletons << [node.location.start_line, node.location.end_line]
       previous = @singleton
       @singleton = true
-      super
-    ensure
-      @singleton = previous
+      begin
+        super
+      ensure
+        @singleton = previous
+      end
     end
 
     def visit_def_node(node)
@@ -182,7 +187,7 @@ module DeprecationCheck
       namespace = @namespace.join("::")
       named = @method ? [] : declared(Array(node.arguments&.arguments))
       ids = if named.any?
-              named.map { |name| "#{namespace}##{name}" }
+              named.map { |name| "#{namespace}#{@singleton ? '.' : '#'}#{name}" }
             elsif @method
               ["#{namespace}#{@method}"]
             else

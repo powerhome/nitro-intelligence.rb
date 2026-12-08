@@ -79,6 +79,36 @@ RSpec.describe DeprecationCheck do
       expect(deprecations.map(&:id)).to eq(["Client.run"])
     end
 
+    it "keeps naming class methods in class << self after a nested class << of another object" do
+      deprecations = described_class.deprecations("lib/a.rb" => <<~RUBY)
+        class Client
+          class << self
+            class << Object.new
+              def other; end
+            end
+
+            def run
+              NitroIntelligence.deprecator.warn("Client.run is deprecated")
+            end
+          end
+        end
+      RUBY
+
+      expect(deprecations.map(&:id)).to eq(["Client.run"])
+    end
+
+    it "names the methods a deprecate declaration in class << self as class methods" do
+      deprecations = described_class.deprecations("lib/a.rb" => <<~RUBY)
+        class Client
+          class << self
+            deprecate :old, deprecator: NitroIntelligence.deprecator
+          end
+        end
+      RUBY
+
+      expect(deprecations.map(&:id)).to eq(["Client.old"])
+    end
+
     it "names the methods a deprecate declaration gives as keywords, but not its deprecator" do
       deprecations = described_class.deprecations("lib/a.rb" => <<~RUBY)
         class Client
