@@ -176,11 +176,12 @@ module E2eContent
     text.downcase.scan(/[a-z]+/)
   end
 
-  # A PNG drawn with ImageMagick, as a byte string: a shape of one color on white.
-  def drawn_image(draw, fill:)
+  # A PNG drawn with ImageMagick, as a byte string: shapes, each of one color, on a background color.
+  def drawn_image(background:, shapes:)
     Tempfile.create(["drawn", ".png"]) do |file|
       MiniMagick::Tool::Convert.new do |convert|
-        convert.size("256x256").xc("white").fill(fill).draw(draw)
+        convert.size("256x256").xc(background)
+        shapes.each { |draw, fill| convert.fill(fill).draw(draw) }
         convert << file.path
       end
       File.binread(file.path)
