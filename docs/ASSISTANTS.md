@@ -677,11 +677,13 @@ Every error is a `StandardError` raised by the call that hits it.
 
 ## Subclassing
 
-Prefer the public methods above to subclassing. These hooks are public only because nitro-web's VCA client already subclasses `NitroIntelligence::Assistants` to speak its own review protocol, and they are to be retired once it no longer needs to ([#185](https://github.com/powerhome/nitro-intelligence.rb/issues/185)). Until then, a subclass can rely on what follows. `super` into [`#initialize`](#initialize) takes the same arguments, and `Assistants::DEFAULT_USER_ID` is the `user_id` a client given none uses. A subclass may call four private methods, which are part of the public API for subclasses:
+> **Deprecated.** Subclassing `NitroIntelligence::Assistants` is not supported, and no new code should do it: use the public methods above. The hooks below, and `Assistants::DEFAULT_USER_ID`, each warn through `NitroIntelligence.deprecator`, and the next major release makes them private or removes them, along with this section.
 
-| Method | What it does |
-| --- | --- |
-| `get_thread(thread_id:)` | Reads the thread (`GET /threads/{id}`), raising `ThreadResumptionError` with the response body when it cannot |
-| `interrupted?(thread)` | Whether a thread `get_thread` read is paused |
-| `get_thread_state(thread_id:, error: ThreadResumptionError)` | Reads the thread's state, raising `error` with the response body when it cannot |
-| `resume_run(thread_id:, assistant_id:, resume:, context:)` | Resumes the thread with `resume` as its `command.resume`, sent as given, and returns the `/runs/wait` response; raises `ThreadResumptionError` with the response body when Assistants refuses it, or the run's failure when it fails |
+Until then, a subclass can rely on what follows. `super` into [`#initialize`](#initialize) takes the same arguments, and `Assistants::DEFAULT_USER_ID` is the `user_id` a client given none uses. A subclass may call four private methods:
+
+| Method | What it does | Use instead |
+| --- | --- | --- |
+| `get_thread(thread_id:)` | Reads the thread (`GET /threads/{id}`), raising `ThreadResumptionError` with the response body when it cannot | [`#under_review`](#under_review) |
+| `interrupted?(thread)` | Whether a thread `get_thread` read is paused | [`#under_review`](#under_review), or `interrupted?` on a `RunResult` |
+| `get_thread_state(thread_id:, error: ThreadResumptionError)` | Reads the thread's state, raising `error` with the response body when it cannot | [`#thread_state`](#thread_state) |
+| `resume_run(thread_id:, assistant_id:, resume:, context:)` | Resumes the thread with `resume` as its `command.resume`, sent as given, and returns the `/runs/wait` response; raises `ThreadResumptionError` with the response body when Assistants refuses it, or the run's failure when it fails | [`#review`](#review) |
