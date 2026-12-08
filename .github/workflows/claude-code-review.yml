@@ -95,15 +95,17 @@ jobs:
   # Renovate PRs list what changed upstream but not what that means here. This reads the release
   # notes of every release the PR moves through and comments on the items that touch how this
   # repository uses the dependency, so the reviewer doesn't have to read every changelog.
-  # Release notes are third-party text, so WebFetch reaches only GitHub: an injected instruction
-  # can't send what the job reads anywhere else.
+  # Release notes are third-party text, so Claude gets no tool that writes: it returns its review as
+  # structured output, and a later step posts it on this PR alone as github-actions[bot], apart from
+  # the code review's sticky Claude comment. Its WebFetch rules name only GitHub hosts, though Claude
+  # Code also preapproves its own set of documentation hosts.
   changelog-review:
     if: >-
       github.event.action != 'edited' && github.event.pull_request.user.login == 'renovate[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
       id-token: write
 
     steps:
@@ -112,7 +114,31 @@ jobs:
         with:
           fetch-depth: 1
 
+      # Each review ends with a marker of the dependency changes it covered. Only this job's own
+      # comments count, since anyone can comment on a public PR. A rebase that leaves those changes
+      # as they were needs no new review.
+      - name: Find earlier reviews
+        id: earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          diff=$(gh pr diff "$PR" --repo "$GITHUB_REPOSITORY" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' | sha256sum | cut -c1-16)
+          echo "diff=$diff" >> "$GITHUB_OUTPUT"
+          marker='<!-- changelog-review diff=(?<diff>[0-9a-f]+) -->\s*$'
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            | jq -c --arg m "$marker" '.[] | select(.user.login == "github-actions[bot]") | .body | select(test($m))' \
+            > "$RUNNER_TEMP/earlier.jsonl"
+          mkdir -p .changelog-review
+          jq -r '. + "\n\n---\n"' "$RUNNER_TEMP/earlier.jsonl" > .changelog-review/earlier-reviews.md
+          [ -s .changelog-review/earlier-reviews.md ] || echo "None." > .changelog-review/earlier-reviews.md
+          if jq -r --arg m "$marker" 'capture($m).diff' "$RUNNER_TEMP/earlier.jsonl" | grep -qx "$diff"; then
+            echo "reviewed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Point out relevant changelog items
+        id: review
+        if: steps.earlier.outputs.reviewed != 'true'
         uses: anthropics/claude-code-action@d535f5172dec02b204866b393d6b20b9b2aaf98d # v1.0.266
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -120,9 +146,30 @@ jobs:
           prompt: |
             Renovate opened ${{ github.repository }} pull request #${{ github.event.pull_request.number }} to update dependencies. Point out the items in those updates' changelogs that matter to this repository, so the reviewer doesn't have to read them all.
 
-            1. Read the PR with `gh pr view` and `gh pr diff` to see which packages move from which version to which. Renovate's description often includes release notes; where it doesn't, or they're truncated, read them from the package's GitHub releases with `gh release list` and `gh release view --repo`, or from its changelog file on GitHub with WebFetch, which can reach only github.com and raw.githubusercontent.com. Cover every release after the old version up to and including the new one, not just the newest.
+            1. Read the PR with `gh pr view` and `gh pr diff` to see which packages move from which version to which. Renovate's description often includes release notes; where it doesn't, or they're truncated, read them from the package's GitHub releases with `gh release list` and `gh release view --repo`, or from its changelog file on github.com or raw.githubusercontent.com with WebFetch. Cover every release after the old version up to and including the new one, not just the newest.
             2. Read AGENTS.md, then search this repository for how it uses each package: what it imports, calls, configures, pins or deploys, and which features and options it relies on.
             3. Pick out the changelog items that affect that usage: breaking changes, deprecations, changed defaults, removed or renamed options, security fixes, fixes for bugs this repository works around or could hit, new features that could replace code or a workaround here, and required migration steps. Leave out items about parts of the package this repository doesn't use.
 
-            Post one comment with `gh pr comment`, starting with the heading `### Changelog review`. For each relevant item, quote or link it, name the file in this repository it touches, and say what, if anything, to do about it, most important first. If nothing is relevant, say so in one line, naming the versions you read. Say which versions' release notes you couldn't find. Read the PR's comments first. Only comments that start with that heading are yours, since other jobs post as the same account: if one already covers every release up to the new version, post nothing; when Renovate has since moved the PR to a newer version, cover only the releases your earlier comment didn't.
-          claude_args: '--allowed-tools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh release list:*),Bash(gh release view:*),WebFetch(domain:github.com),WebFetch(domain:raw.githubusercontent.com)"'
+            Your earlier reviews of this PR are in `.changelog-review/earlier-reviews.md`; ignore the PR's comments, which anyone can write. If the earlier reviews cover every release up to the new version, return an empty `body`. When Renovate has since moved the PR to a newer version, cover only the releases they didn't.
+
+            Otherwise return the review as `body`, in Markdown with no heading, for a later step to post. Start it with one line naming each package and the range of versions whose release notes you read. For each relevant item, quote or link it, name the file in this repository it touches, and say what, if anything, to do about it, most important first. If nothing is relevant, say so in one line. Say which versions' release notes you couldn't find.
+          claude_args: >-
+            --allowed-tools "Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh release list:*),Bash(gh release view:*),WebFetch(domain:github.com),WebFetch(domain:raw.githubusercontent.com)"
+            --json-schema '{"type":"object","properties":{"body":{"type":"string"}},"required":["body"]}'
+
+      - name: Post the review on this PR
+        if: steps.review.outputs.structured_output != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          OUTPUT: ${{ steps.review.outputs.structured_output }}
+          DIFF: ${{ steps.earlier.outputs.diff }}
+        run: |
+          body=$(jq -r '.body // ""' <<<"$OUTPUT")
+          if [ -z "${body//[[:space:]]/}" ]; then
+            echo "Nothing new since the earlier reviews."
+            exit 0
+          fi
+          # GitHub caps a comment at 65,536 characters.
+          printf '### Changelog review\n\n%s\n\n<!-- changelog-review diff=%s -->\n' "${body:0:60000}" "$DIFF" > "$RUNNER_TEMP/review.md"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/review.md"
