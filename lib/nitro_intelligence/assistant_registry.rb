@@ -3,7 +3,7 @@ require "nitro_intelligence/assistant"
 module NitroIntelligence
   # Assistants addressable by name.
   #
-  #   NitroIntelligence.assistants["candidate-concierge"].await_run(...)
+  #   NitroIntelligence.assistants["candidate-concierge"].run(...)
   #
   # Built from `assistants_config`: connection settings shared by every assistant sit at the
   # top level, and each entry under `definitions` overrides them where it needs to. The key an
