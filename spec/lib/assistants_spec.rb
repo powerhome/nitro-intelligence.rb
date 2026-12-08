@@ -1495,19 +1495,6 @@ RSpec.describe NitroIntelligence::Assistants do
       expect(NitroIntelligence.deprecator).to have_received(:warn).with(/Assistants#resume_run is deprecated/)
     end
 
-    it "warns a subclass that overrides a hook, and still calls the override" do
-      overriding = Class.new(described_class) do
-        def get_thread_state(thread_id:, error: ThreadResumptionError) # rubocop:disable Lint/UnusedMethodArgument
-          { "values" => { "messages" => [] }, "interrupts" => [] }
-        end
-      end
-
-      expect(overriding.new(api_key:, base_url:).under_review(thread_id:)).to be_nil
-      expect(NitroIntelligence.deprecator).to have_received(:warn)
-        .with(/overrides #get_thread_state, which is deprecated and is removed in 9\.0/)
-      expect(WebMock).not_to have_requested(:get, state_url)
-    end
-
     it "does not warn when Assistants reads a thread itself" do
       stub_json(:get, state_url, { "values" => { "messages" => [] }, "interrupts" => [] })
 

@@ -679,7 +679,7 @@ Every error is a `StandardError` raised by the call that hits it.
 
 > **Deprecated.** Subclassing `NitroIntelligence::Assistants` is not supported, and no new code should do it: use the public methods above. The hooks below, and `Assistants::DEFAULT_USER_ID`, each warn through `NitroIntelligence.deprecator`, and the next major release makes them private or removes them, along with this section.
 
-Until then, a subclass can rely on what follows. `super` into [`#initialize`](#initialize) takes the same arguments, and `Assistants::DEFAULT_USER_ID` is the `user_id` a client given none uses. A subclass may call four private methods, and `Assistants` reads threads through them, so overriding one still changes what [`#review`](#review), [`#under_review`](#under_review) and [`#thread_state`](#thread_state) do. Calling one from a subclass warns, and so does defining one in a subclass:
+Until then, a subclass can rely on what follows. `super` into [`#initialize`](#initialize) takes the same arguments, and `Assistants::DEFAULT_USER_ID` is the `user_id` a client given none uses. A subclass may call four private methods, each of which warns. `Assistants` does not read threads through them, so overriding one changes nothing it does:
 
 | Method | What it does | Use instead |
 | --- | --- | --- |
