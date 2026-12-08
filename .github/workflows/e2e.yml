@@ -203,9 +203,11 @@ jobs:
         run: |
           set -euo pipefail
           # The open issue's URL comes from the same lookup as its number, so a failed lookup stops the
-          # job rather than leaving the URL empty and skipping the project steps.
-          open=$(gh issue list --state open --author app/github-actions --search "\"$TITLE\" in:title" --json number,title,url \
-            --jq 'map(select(.title == env.TITLE)) | first // empty | "\(.number) \(.url)"')
+          # job rather than leaving the URL empty and skipping the project steps. The issues API reads
+          # the issues as they are; search can lag behind and still list an issue that was just closed.
+          open=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | "\(.number) \(.html_url)"')
+          open=${open%%$'\n'*}
           if [ -n "$open" ]; then
             read -r number url <<<"$open"
             gh issue comment "$number" --body "It failed again, on a $EVENT run: $RUN_URL"
@@ -333,8 +335,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TITLE: The end-to-end suite is failing on main
         run: |
-          gh issue list --state open --author app/github-actions --search "\"$TITLE\" in:title" --json number,title,url \
-            --jq 'map(select(.title == env.TITLE)) | first // empty | "number=\(.number)\nurl=\(.url)"' >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          # The issues API, not search, for the same reason as in report.
+          open=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == env.TITLE) | "\(.number) \(.html_url)"')
+          open=${open%%$'\n'*}
+          if [ -n "$open" ]; then
+            read -r number url <<<"$open"
+            printf 'number=%s\nurl=%s\n' "$number" "$url" >> "$GITHUB_OUTPUT"
+          fi
 
       # Closing the issue with the job's own token triggers no workflow either, so the project
       # workflow never moves it to Done, and the project's own close automation is off. This moves it,
