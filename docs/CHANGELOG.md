@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.0.0](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.5.0...v5.0.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **assistants:** `NitroIntelligence::Assistants` no longer documents hooks for subclasses: `resume_run` is removed, and `get_thread`, `interrupted?` and `get_thread_state` are private methods that may change in any release. Subclassing `Assistants` is not supported; call `#thread_state`, `#under_review`, `#run` and `#review` instead.
+* **assistants:** `#await_run` is removed from `Assistants` and `Assistant`. Use `#run(...).reply`.
+* **assistants:** `#tool_calls_under_review` is removed from `Assistants` and `Assistant`. Use `#under_review(thread_id:)&.tool_calls.to_a`.
+* **assistants:** `#tool_calls_pending_review` is removed from `Assistants` and `Assistant`. Use `#under_review(thread_id:)&.tool_calls.to_a`, which reports only the calls a reviewer has to decide.
+* **assistants:** `#review_tool_calls` is removed from `Assistants` and `Assistant`. Use `#review(tool_calls:, reviewer_id:, interrupt_id:)`, which requires a reviewer and returns the resumed run's `RunResult`.
+
+### Refactoring
+
+* **assistants:** remove `#await_run` ([ba79fc0](https://github.com/powerhome/nitro-intelligence.rb/commit/ba79fc002d2be2eab5d668285805627acf165fe9))
+* **assistants:** remove `#review_tool_calls` ([ba79fc0](https://github.com/powerhome/nitro-intelligence.rb/commit/ba79fc002d2be2eab5d668285805627acf165fe9))
+* **assistants:** remove `#tool_calls_pending_review` ([ba79fc0](https://github.com/powerhome/nitro-intelligence.rb/commit/ba79fc002d2be2eab5d668285805627acf165fe9))
+* **assistants:** remove `#tool_calls_under_review` ([ba79fc0](https://github.com/powerhome/nitro-intelligence.rb/commit/ba79fc002d2be2eab5d668285805627acf165fe9))
+* **assistants:** remove the 4.x deprecations ([#295](https://github.com/powerhome/nitro-intelligence.rb/issues/295)) ([ba79fc0](https://github.com/powerhome/nitro-intelligence.rb/commit/ba79fc002d2be2eab5d668285805627acf165fe9))
+
 ## [4.5.0](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.4.0...v4.5.0) (2026-12-03)
 
 
