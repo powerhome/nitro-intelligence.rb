@@ -91,7 +91,7 @@ module NitroIntelligence
       kind == :reply
     end
 
-    # The tool calls the interrupt is holding, as `Assistants#tool_calls_under_review` reports them.
+    # The tool calls the interrupt is holding, in the order the platform wants decisions for them.
     # Empty when the pause is on a reply.
     #
     # @return [Array<Hash>] each with `previous_message_id`, `id`, `name`, `args` and
@@ -158,7 +158,7 @@ module NitroIntelligence
     # interrupt allows before anything is built, raising `Assistants::ThreadResumptionError`.
     #
     # For a reply, `reviews` is a single review hash. For tool calls, it is either a hash of reviews
-    # keyed by tool call id, as `Assistants#review_tool_calls` has always taken them, or a list of
+    # keyed by tool call id, or a list of
     # reviews that each carry their tool call's `id`.
     #
     # @api private

@@ -36,4 +36,32 @@ task :yard do
   abort "yard: configuration settings missing from the reference: #{missing.join(', ')}" if missing.any?
 end
 
+# Whether a release removes what its deprecations promise. The release PR runs it once
+# release-please has set the version, passing the previous release's version, whose source it reads
+# from that release's tag.
+desc "Check the deprecations in lib against the version being released"
+task :deprecations, [:previous_version] do |_task, args|
+  require_relative "tasks/deprecation_check"
+  require_relative "lib/nitro_intelligence/version"
+
+  previous_version = args.fetch(:previous_version) { abort "deprecations: pass the previous release's version" }
+  tag = ["v#{previous_version}", "v#{previous_version}-nitro_intelligence"].find do |name|
+    system("git", "rev-parse", "--quiet", "--verify", "refs/tags/#{name}", out: File::NULL)
+  end
+  abort "deprecations: no tag for release #{previous_version}" unless tag
+
+  problems = DeprecationCheck.problems(
+    version: NitroIntelligence::VERSION,
+    previous_version:,
+    sources: Dir["lib/**/*.rb"].to_h { |path| [path, File.read(path)] },
+    previous_sources: DeprecationCheck.sources_at(tag)
+  )
+  if problems.any?
+    abort "deprecations: release #{NitroIntelligence::VERSION} ships deprecations it should have removed:\n" \
+          "#{problems.join("\n")}"
+  end
+
+  puts "deprecations: nothing release #{NitroIntelligence::VERSION} should have removed"
+end
+
 task default: %i[spec rubocop yard]

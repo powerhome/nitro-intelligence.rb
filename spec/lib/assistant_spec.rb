@@ -100,45 +100,6 @@ RSpec.describe NitroIntelligence::Assistant do
 
     before { allow(NitroIntelligence::Assistants).to receive(:new).and_return(client) }
 
-    it "supplies the assistant id to a run" do
-      expect(client).to receive(:await_run)
-        .with(thread_id: "t1", assistant_id: "id-cc", messages: ["hi"], context: { a: 1 })
-
-      assistant.await_run(thread_id: "t1", messages: ["hi"], context: { a: 1 })
-    end
-
-    it "supplies the assistant id to a tool call review" do
-      expect(client).to receive(:review_tool_calls)
-        .with(thread_id: "t1", assistant_id: "id-cc", tool_calls: [])
-
-      assistant.review_tool_calls(thread_id: "t1", tool_calls: [])
-    end
-
-    it "refuses an assistant id from the caller on a run" do
-      expect(client).not_to receive(:await_run)
-
-      expect do
-        assistant.await_run(thread_id: "t1", messages: ["hi"], assistant_id: "somebody-else")
-      end.to raise_error(ArgumentError, /"candidate-concierge" supplies its own assistant_id/)
-    end
-
-    it "refuses an assistant id from the caller on a tool call review" do
-      expect(client).not_to receive(:review_tool_calls)
-
-      expect do
-        assistant.review_tool_calls(
-          thread_id: "t1", tool_calls: [], assistant_id: "somebody-else"
-        )
-      end.to raise_error(ArgumentError, /"candidate-concierge" supplies its own assistant_id/)
-    end
-
-    it "still forwards extra keywords on a tool call review" do
-      expect(client).to receive(:review_tool_calls)
-        .with(thread_id: "t1", assistant_id: "id-cc", tool_calls: [], context: { a: 1 })
-
-      assistant.review_tool_calls(thread_id: "t1", tool_calls: [], context: { a: 1 })
-    end
-
     it "forwards a hand-back to its client" do
       expect(client).to receive(:hand_back_escalation)
         .with(thread_id: "t1", escalation_id: "esc-1", reviewer_id: "jane", note: "Moved it.")
@@ -159,14 +120,14 @@ RSpec.describe NitroIntelligence::Assistant do
       assistant.thread_state(thread_id: "t1")
     end
 
-    it "supplies the assistant id to a run that reports its result" do
+    it "supplies the assistant id to a run" do
       expect(client).to receive(:run)
         .with(thread_id: "t1", assistant_id: "id-cc", messages: ["hi"], context: { a: 1 })
 
       assistant.run(thread_id: "t1", messages: ["hi"], context: { a: 1 })
     end
 
-    it "refuses an assistant id from the caller on a run that reports its result" do
+    it "refuses an assistant id from the caller on a run" do
       expect(client).not_to receive(:run)
 
       expect do
@@ -190,23 +151,10 @@ RSpec.describe NitroIntelligence::Assistant do
       end.to raise_error(ArgumentError, /"candidate-concierge" supplies its own assistant_id/)
     end
 
-    it "forwards the reviewer on a tool call review" do
-      expect(client).to receive(:review_tool_calls)
-        .with(thread_id: "t1", assistant_id: "id-cc", tool_calls: [], reviewer_id: "jane", reviewed_at: "2026-10-21")
-
-      assistant.review_tool_calls(thread_id: "t1", tool_calls: [], reviewer_id: "jane", reviewed_at: "2026-10-21")
-    end
-
     it "passes the pending review straight through" do
       expect(client).to receive(:under_review).with(thread_id: "t1")
 
       assistant.under_review(thread_id: "t1")
-    end
-
-    it "passes the tool calls awaiting review straight through" do
-      expect(client).to receive(:tool_calls_under_review).with(thread_id: "t1")
-
-      assistant.tool_calls_under_review(thread_id: "t1")
     end
   end
 end
