@@ -10,8 +10,7 @@ The gem's public API is what its API reference documents, and follows [Semantic 
 
 ## Configuration
 
-`NitroIntelligence` is configured via an initializer in the host application. All external dependencies
-(e.g. inference API credentials, observability settings) must be injected at boot time:
+`NitroIntelligence` is configured via an initializer in the host application. All external dependencies (e.g. inference API credentials, observability settings) must be injected at boot time:
 
 ```ruby
 NitroIntelligence.configure do |config|
@@ -508,23 +507,12 @@ Use an identifier that is stable and not itself personal data — a database ID 
 
 Every observed request is correlated across three systems automatically:
 
-* **Observability platform → inference gateway.** The trace ID is sent to the
-  gateway as `x-litellm-trace-id`, and `metadata` is sent as
-  `x-litellm-spend-logs-metadata` (dropped if it exceeds 4KB).
+* **Observability platform → inference gateway.** The trace ID is sent to the gateway as `x-litellm-trace-id`, and `metadata` is sent as `x-litellm-spend-logs-metadata` (dropped if it exceeds 4KB).
 
-  The two are independent. Metadata is sent whenever you set it, observed or not,
-  so gateway spend can be attributed even without observability. The trace ID is
-  sent only on the observed path - it comes from the observation being recorded,
-  never from whatever span happens to be active, so a client built without an
-  `observability_project_slug` sends none even inside a host application with its
-  own OpenTelemetry instrumentation.
-* **Inference gateway → observability platform.** When a request fails, the
-  gateway's own request identifier is read from the error response and recorded on
-  the observation as `litellm_call_id` metadata.
-* **Application users → observability platform.** Pass `user_id` to see a
-  user's traces, usage and cost together in Cerebro — see [Users](#users).
-* **Application logs → observability platform.** Put whatever your logs are keyed
-  by into `metadata` — it lands on the trace *and* in the gateway's spend logs.
+  The two are independent. Metadata is sent whenever you set it, observed or not, so gateway spend can be attributed even without observability. The trace ID is sent only on the observed path - it comes from the observation being recorded, never from whatever span happens to be active, so a client built without an `observability_project_slug` sends none even inside a host application with its own OpenTelemetry instrumentation.
+* **Inference gateway → observability platform.** When a request fails, the gateway's own request identifier is read from the error response and recorded on the observation as `litellm_call_id` metadata.
+* **Application users → observability platform.** Pass `user_id` to see a user's traces, usage and cost together in Cerebro — see [Users](#users).
+* **Application logs → observability platform.** Put whatever your logs are keyed by into `metadata` — it lands on the trace *and* in the gateway's spend logs.
 
 ```ruby
 client.chat(
@@ -540,8 +528,7 @@ client.chat(
 )
 ```
 
-To log the trace ID from application code, derive it from the same seed with
-`NitroIntelligence::Trace.create_id(seed:)`.
+To log the trace ID from application code, derive it from the same seed with `NitroIntelligence::Trace.create_id(seed:)`.
 
 #### Failed Requests
 
@@ -551,10 +538,7 @@ A request that raises still produces a usable trace. The observation records:
 * `level: "ERROR"` and a `status_message` carrying the exception class and message
 * `litellm_call_id` metadata when the gateway returned one
 
-The exception is then re-raised, so this changes what is observed, not how callers
-handle failures. Image generation is the one exception to input recording: its
-input carries base64 payloads that are replaced with media references only on
-success, so it records no input up front.
+The exception is then re-raised, so this changes what is observed, not how callers handle failures. Image generation is the one exception to input recording: its input carries base64 payloads that are replaced with media references only on success, so it records no input up front.
 
 ### Masking Content
 
@@ -885,8 +869,7 @@ the client directly with `assistant.client` if you need it.
 
 ### Configuration
 
-Connection settings shared by every assistant sit at the top level; `definitions` holds one
-entry per assistant, keyed by what you look it up with:
+Connection settings shared by every assistant sit at the top level; `definitions` holds one entry per assistant, keyed by what you look it up with:
 
 ```ruby
 config.assistants_config = {
@@ -903,11 +886,7 @@ config.assistants_config = {
 }
 ```
 
-An entry may carry keys this gem has no use for — a graph id, or the Cerebro project an
-assistant reports to — and they are ignored, so one structure can serve both a deployment and
-the application reading it. That includes a `name` of its own: an entry's `name` is a
-human-readable label for the assistant's record, distinct from the key it is filed under.
-`Assistant#key` returns the latter.
+An entry may carry keys this gem has no use for — a graph id, or the Cerebro project an assistant reports to — and they are ignored, so one structure can serve both a deployment and the application reading it. That includes a `name` of its own: an entry's `name` is a human-readable label for the assistant's record, distinct from the key it is filed under. `Assistant#key` returns the latter.
 
 ### Credentials
 
@@ -922,20 +901,10 @@ Each entry supplies its own `api_key` and `assistant_id`:
 }
 ```
 
-Where a host gets them is its own business — an environment variable its deployment mounts, a
-secrets store, a literal for local work. This gem reads no environment and assumes no naming
-convention, so nothing here is tied to one deployment's wiring.
+Where a host gets them is its own business — an environment variable its deployment mounts, a secrets store, a literal for local work. This gem reads no environment and assumes no naming convention, so nothing here is tied to one deployment's wiring.
 
-A key that resolves without them raises `Assistant::ConfigurationError`, naming every field it
-is missing at once so a host resolving them from elsewhere can see which lookup failed.
-`base_url` is not among them: an entry that says nothing about where to reach its assistant
-gets `https://assistants.powerhome.ai`, so only a host talking to a different deployment — a
-review environment, a local server — sets it.
+A key that resolves without them raises `Assistant::ConfigurationError`, naming every field it is missing at once so a host resolving them from elsewhere can see which lookup failed. `base_url` is not among them: an entry that says nothing about where to reach its assistant gets `https://assistants.powerhome.ai`, so only a host talking to a different deployment — a review environment, a local server — sets it.
 
 ### Without `definitions`
 
-`assistants_config` lacking `definitions` is read as keyword arguments for a single
-`Assistants` client, and `NitroIntelligence.assistants` returns that client rather than a
-registry. This is the shape that predates lookup by key; a host still on it is left alone.
-`base_url` is optional here too, and a configuration without one reaches the same shared
-deployment.
+`assistants_config` lacking `definitions` is read as keyword arguments for a single `Assistants` client, and `NitroIntelligence.assistants` returns that client rather than a registry. This is the shape that predates lookup by key; a host still on it is left alone. `base_url` is optional here too, and a configuration without one reaches the same shared deployment.

@@ -50,6 +50,10 @@ Decisions about this gem alone are recorded in `docs/decisions/`, one page per d
 
 This repository is one part of the Nitro Intelligence Platform (NIP). The parent repository is [`powerhome/nitro-intelligence`](https://github.com/powerhome/nitro-intelligence). The full set of NIP repositories and the upstream projects they build on, and where each kind of change lands, is in [`docs/operations/repositories.md`](https://github.com/powerhome/nitro-intelligence/blob/main/docs/operations/repositories.md) there. When planning or executing work, consider that whole set: check whether a change here depends on, or requires, a change in a sibling repository, and whether the behaviour in question is actually decided upstream (for this repo, chiefly `openai/openai-ruby` and `simplepractice/langfuse-rb` at the pinned version, and the LiteLLM, Langfuse and Aegra/LangGraph APIs of the services it calls). Name cross-repository follow-ups explicitly in the plan or PR.
 
+## Conventions
+
+- Soft-wrap Markdown prose. Keep each paragraph, list item, table row and blockquote line on a single source line, however long, and leave wrapping to the editor or renderer. Do not hard-wrap to a column. A hard-wrapped block has to be rewrapped whenever a word changes, so the diff covers the whole paragraph instead of the edit.
+
 ## SOPS secrets
 
 - Before committing a change to a SOPS-encrypted file, verify it is still encrypted: `sops filestatus <file>` must report `{"encrypted":true}`, and the diff must show only `ENC[...]` values and `sops` metadata, with no plaintext.
