@@ -97,7 +97,7 @@ GEM
       xml-simple (~> 1.1.9)
     lint_roller (1.1.0)
     logger (1.7.0)
-    mini_magick (5.4.0)
+    mini_magick (5.4.1)
       logger
     minitest (6.1.0)
       drb (~> 2.0)
