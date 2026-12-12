@@ -33,6 +33,6 @@ Gem::Specification.new do |s|
   s.add_dependency "openai", ">= 0.86", "< 2"
   # BatchSpanProcessor overrides private SDK internals verified on 1.10.0-1.13.1.
   # Recheck those internals and the flush specs before raising this ceiling.
-  s.add_dependency "opentelemetry-sdk", ">= 1.10", "< 1.14"
+  s.add_dependency "opentelemetry-sdk", ">= 1.10", "< 1.15"
   s.metadata["rubygems_mfa_required"] = "true"
 end
