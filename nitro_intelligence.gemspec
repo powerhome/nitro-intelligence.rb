@@ -31,8 +31,8 @@ Gem::Specification.new do |s|
   # Both 0.x and 1.x are allowed, so each application moves to openai 1.x when it
   # chooses; CI runs the suite at the floor as well as at the locked version.
   s.add_dependency "openai", ">= 0.86", "< 2"
-  # BatchSpanProcessor overrides private SDK internals verified on 1.10.0-1.13.1.
+  # BatchSpanProcessor overrides private SDK internals verified on 1.10.0-1.14.0.
   # Recheck those internals and the flush specs before raising this ceiling.
-  s.add_dependency "opentelemetry-sdk", ">= 1.10", "< 1.14"
+  s.add_dependency "opentelemetry-sdk", ">= 1.10", "< 1.15"
   s.metadata["rubygems_mfa_required"] = "true"
 end
