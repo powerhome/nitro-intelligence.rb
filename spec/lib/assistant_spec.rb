@@ -140,12 +140,32 @@ RSpec.describe NitroIntelligence::Assistant do
 
       it "supplies the full thread_id when thread_id_seed is used" do
         expect(client).to receive(:run).with(hash_including(thread_id: "id-cc:t1"))
+        expect(client).not_to receive(:thread_exists?)
 
         assistant.run(thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
       end
 
+      it "raises an error if both thread_id and thread_id_seed are passed" do
+        expect do
+          assistant.run(thread_id: "id-cc:t1", thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+        end.to raise_error(ArgumentError, "pass thread_id: or thread_id_seed:, not both")
+      end
+
+      it "raises an error if neither thread_id nor thread_id_seed are passed" do
+        expect do
+          assistant.run(messages: ["hi"], context: { a: 1 })
+        end.to raise_error(ArgumentError, "thread_id: or thread_id_seed: is required")
+      end
+
       context "when legacy_thread_ids is enabled" do
         let(:attributes) { super().merge(legacy_thread_ids: true) }
+
+        it "still passes thread_id through unchanged" do
+          expect(client).to receive(:run).with(hash_including(thread_id: "my_id"))
+          expect(client).not_to receive(:thread_exists?)
+
+          assistant.run(thread_id: "my_id", messages: ["hi"], context: { a: 1 })
+        end
 
         context "when thread_id id-cc:t1 exists" do
           before do
@@ -213,6 +233,54 @@ RSpec.describe NitroIntelligence::Assistant do
       expect(client).to receive(:under_review).with(thread_id: "t1")
 
       assistant.under_review(thread_id: "t1")
+    end
+  end
+
+  describe "#thread_id_for" do
+    it "raises an error if seed is not passed" do
+      expect { assistant.thread_id_for(nil) }
+        .to raise_error(described_class::ThreadIdError, "seed is required")
+      expect { assistant.thread_id_for("") }
+        .to raise_error(described_class::ThreadIdError, "seed is required")
+    end
+
+    it "raises an error if seed contains a slash" do
+      expect { assistant.thread_id_for("appointments/123") }
+        .to raise_error(described_class::ThreadIdError, "seed cannot contain '/'")
+    end
+
+    it "raises an error if seed contains non-ASCII characters" do
+      expect { assistant.thread_id_for("café") }
+        .to raise_error(described_class::ThreadIdError, "seed must be ASCII")
+    end
+
+    it "raises an error if seed is longer than max length" do
+      longest_seed = "a" * (described_class::MAX_THREAD_ID_LENGTH - "id-cc:".length)
+
+      expect(assistant.thread_id_for(longest_seed).length).to eq(described_class::MAX_THREAD_ID_LENGTH)
+      expect { assistant.thread_id_for("#{longest_seed}a") }
+        .to raise_error(described_class::ThreadIdError, "thread ID is over 200 characters")
+    end
+
+    it "returns prefixed assistant id" do
+      expect(assistant.thread_id_for("t1")).to eq("id-cc:t1")
+      expect(assistant.thread_id_for(4_561_857)).to eq("id-cc:4561857")
+    end
+  end
+
+  describe "#seed_from" do
+    it "returns bare thread id when passed prefixed id" do
+      expect(assistant.seed_from("id-cc:t1")).to eq("t1")
+    end
+
+    it "raises an error when the wrong assistant is the prefix" do
+      expect { assistant.seed_from("id-other:t1") }
+        .to raise_error(described_class::ThreadIdError, "id-other:t1 does not belong to id-cc")
+    end
+
+    it "raises an error when bare thread id is passed" do
+      expect { assistant.seed_from("t1") }
+        .to raise_error(described_class::ThreadIdError, "t1 does not belong to id-cc")
     end
   end
 end
