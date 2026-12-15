@@ -187,6 +187,14 @@ module NitroIntelligence
       superseded!(thread_id, pending_review&.interrupt_id)
     end
 
+    def thread_exists?(thread_id:)
+      response = get(path: "/threads/#{thread_id}")
+      return false if response.code.to_i == 404
+
+      check!(response, ThreadStateError)
+      true
+    end
+
   private
 
     # Reads a thread.

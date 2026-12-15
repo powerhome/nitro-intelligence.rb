@@ -14,73 +14,75 @@ RSpec.describe NitroIntelligence::Assistant do
     }
   end
 
-  it "exposes what the host supplied" do
-    expect(assistant.key).to eq("candidate-concierge")
-    expect(assistant.assistant_id).to eq("id-cc")
-    expect(assistant.base_url).to eq("https://nip.example.com")
-  end
-
-  it "defaults the user id" do
-    expect(assistant.user_id).to eq(described_class::DEFAULT_USER_ID)
-  end
-
-  context "when no base url is supplied" do
-    let(:attributes) { super().except(:base_url) }
-
-    it "defaults to the shared Assistants deployment" do
-      expect(assistant.base_url).to eq(NitroIntelligence::Assistants::DEFAULT_BASE_URL)
-      expect(assistant.client.base_url).to eq(NitroIntelligence::Assistants::DEFAULT_BASE_URL)
-    end
-  end
-
-  context "when a blank base url is supplied" do
-    let(:attributes) { super().merge(base_url: "  ") }
-
-    it "is treated as absent rather than as a validation failure" do
-      expect(assistant.base_url).to eq(NitroIntelligence::Assistants::DEFAULT_BASE_URL)
-    end
-  end
-
-  context "when a user id is supplied" do
-    let(:attributes) { super().merge(user_id: "nitro-web") }
-
-    it "uses it" do
-      expect(assistant.user_id).to eq("nitro-web")
-    end
-  end
-
-  describe "validation" do
-    it "names every missing credential at once" do
-      expect { described_class.new("candidate-concierge") }
-        .to raise_error(described_class::ConfigurationError,
-                        /"candidate-concierge" is missing api_key, assistant_id/)
-    end
-
-    it "names only what is missing" do
-      expect { described_class.new(key, **attributes.except(:assistant_id)) }
-        .to raise_error(described_class::ConfigurationError, /is missing assistant_id\z/)
-    end
-
-    it "treats a blank value as missing" do
-      expect { described_class.new(key, **attributes, api_key: "  ") }
-        .to raise_error(described_class::ConfigurationError, /is missing api_key/)
-    end
-  end
-
-  describe "extra keys" do
-    let(:attributes) { super().merge(graph_id: "react-agent", cerebro_project_slug: "cc") }
-
-    it "ignores fields the application has no use for" do
+  describe "#initialize" do
+    it "exposes what the host supplied" do
+      expect(assistant.key).to eq("candidate-concierge")
       expect(assistant.assistant_id).to eq("id-cc")
+      expect(assistant.base_url).to eq("https://nip.example.com")
     end
 
-    # A host sharing one structure with its deployment carries a human-readable label of its
-    # own. As a keyword it would silently win over the key the assistant is looked up by.
-    context "when an entry carries a name of its own" do
-      let(:attributes) { super().merge(name: "Candidate Concierge") }
+    it "defaults the user id" do
+      expect(assistant.user_id).to eq(described_class::DEFAULT_USER_ID)
+    end
 
-      it "keeps the key it was constructed with" do
-        expect(assistant.key).to eq("candidate-concierge")
+    context "when no base url is supplied" do
+      let(:attributes) { super().except(:base_url) }
+
+      it "defaults to the shared Assistants deployment" do
+        expect(assistant.base_url).to eq(NitroIntelligence::Assistants::DEFAULT_BASE_URL)
+        expect(assistant.client.base_url).to eq(NitroIntelligence::Assistants::DEFAULT_BASE_URL)
+      end
+    end
+
+    context "when a blank base url is supplied" do
+      let(:attributes) { super().merge(base_url: "  ") }
+
+      it "is treated as absent rather than as a validation failure" do
+        expect(assistant.base_url).to eq(NitroIntelligence::Assistants::DEFAULT_BASE_URL)
+      end
+    end
+
+    context "when a user id is supplied" do
+      let(:attributes) { super().merge(user_id: "nitro-web") }
+
+      it "uses it" do
+        expect(assistant.user_id).to eq("nitro-web")
+      end
+    end
+
+    describe "validation" do
+      it "names every missing credential at once" do
+        expect { described_class.new("candidate-concierge") }
+          .to raise_error(described_class::ConfigurationError,
+                          /"candidate-concierge" is missing api_key, assistant_id/)
+      end
+
+      it "names only what is missing" do
+        expect { described_class.new(key, **attributes.except(:assistant_id)) }
+          .to raise_error(described_class::ConfigurationError, /is missing assistant_id\z/)
+      end
+
+      it "treats a blank value as missing" do
+        expect { described_class.new(key, **attributes, api_key: "  ") }
+          .to raise_error(described_class::ConfigurationError, /is missing api_key/)
+      end
+    end
+
+    describe "extra keys" do
+      let(:attributes) { super().merge(graph_id: "react-agent", cerebro_project_slug: "cc") }
+
+      it "ignores fields the application has no use for" do
+        expect(assistant.assistant_id).to eq("id-cc")
+      end
+
+      # A host sharing one structure with its deployment carries a human-readable label of its
+      # own. As a keyword it would silently win over the key the assistant is looked up by.
+      context "when an entry carries a name of its own" do
+        let(:attributes) { super().merge(name: "Candidate Concierge") }
+
+        it "keeps the key it was constructed with" do
+          expect(assistant.key).to eq("candidate-concierge")
+        end
       end
     end
   end
@@ -120,35 +122,91 @@ RSpec.describe NitroIntelligence::Assistant do
       assistant.thread_state(thread_id: "t1")
     end
 
-    it "supplies the assistant id to a run" do
-      expect(client).to receive(:run)
-        .with(thread_id: "t1", assistant_id: "id-cc", messages: ["hi"], context: { a: 1 })
+    describe "#run" do
+      it "supplies the assistant id to a run" do
+        expect(client).to receive(:run)
+          .with(thread_id: "t1", assistant_id: "id-cc", messages: ["hi"], context: { a: 1 })
 
-      assistant.run(thread_id: "t1", messages: ["hi"], context: { a: 1 })
+        assistant.run(thread_id: "t1", messages: ["hi"], context: { a: 1 })
+      end
+
+      it "refuses an assistant id from the caller on a run" do
+        expect(client).not_to receive(:run)
+
+        expect do
+          assistant.run(thread_id: "t1", messages: ["hi"], assistant_id: "somebody-else")
+        end.to raise_error(ArgumentError, /"candidate-concierge" supplies its own assistant_id/)
+      end
+
+      it "supplies the full thread_id when thread_id_seed is used" do
+        expect(client).to receive(:run).with(hash_including(thread_id: "id-cc:t1"))
+
+        assistant.run(thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+      end
+
+      context "when legacy_thread_ids is enabled" do
+        let(:attributes) { super().merge(legacy_thread_ids: true) }
+
+        context "when thread_id id-cc:t1 exists" do
+          before do
+            allow(client).to receive(:thread_exists?).with(thread_id: "id-cc:t1").and_return(true)
+          end
+
+          it "passes id-cc:t1 as the thread_id" do
+            expect(client).to receive(:run).with(hash_including(thread_id: "id-cc:t1"))
+
+            assistant.run(thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+          end
+        end
+
+        context "when thread_id id-cc:t1 does not exist" do
+          before do
+            allow(client).to receive(:thread_exists?).with(thread_id: "id-cc:t1").and_return(false)
+          end
+
+          context "when thread_id t1 exists in the system" do
+            before do
+              allow(client).to receive(:thread_exists?).with(thread_id: "t1").and_return(true)
+            end
+
+            it "uses t1 as the id" do
+              expect(client).to receive(:run).with(hash_including(thread_id: "t1"))
+
+              assistant.run(thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+            end
+          end
+
+          context "when thread_id_seed does not exist in the system" do
+            before do
+              allow(client).to receive(:thread_exists?).with(thread_id: "t1").and_return(false)
+            end
+
+            it "uses id-cc:t1 as the id" do
+              expect(client).to receive(:run).with(hash_including(thread_id: "id-cc:t1"))
+
+              assistant.run(thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+            end
+          end
+        end
+      end
     end
 
-    it "refuses an assistant id from the caller on a run" do
-      expect(client).not_to receive(:run)
+    describe "#review" do
+      it "supplies the assistant id to a review" do
+        expect(client).to receive(:review)
+          .with(thread_id: "t1", assistant_id: "id-cc", reviewer_id: "jane", interrupt_id: "i1",
+                reply: { "action" => "approve" })
 
-      expect do
-        assistant.run(thread_id: "t1", messages: ["hi"], assistant_id: "somebody-else")
-      end.to raise_error(ArgumentError, /"candidate-concierge" supplies its own assistant_id/)
-    end
+        assistant.review(thread_id: "t1", reviewer_id: "jane", interrupt_id: "i1", reply: { "action" => "approve" })
+      end
 
-    it "supplies the assistant id to a review" do
-      expect(client).to receive(:review)
-        .with(thread_id: "t1", assistant_id: "id-cc", reviewer_id: "jane", interrupt_id: "i1",
-              reply: { "action" => "approve" })
+      it "refuses an assistant id from the caller on a review" do
+        expect(client).not_to receive(:review)
 
-      assistant.review(thread_id: "t1", reviewer_id: "jane", interrupt_id: "i1", reply: { "action" => "approve" })
-    end
-
-    it "refuses an assistant id from the caller on a review" do
-      expect(client).not_to receive(:review)
-
-      expect do
-        assistant.review(thread_id: "t1", reviewer_id: "jane", reply: {}, assistant_id: "somebody-else")
-      end.to raise_error(ArgumentError, /"candidate-concierge" supplies its own assistant_id/)
+        expect do
+          assistant.review(thread_id: "t1", reviewer_id: "jane", reply: {}, assistant_id: "somebody-else")
+        end.to raise_error(ArgumentError, /"candidate-concierge" supplies its own assistant_id/)
+      end
     end
 
     it "passes the pending review straight through" do
