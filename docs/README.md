@@ -935,11 +935,12 @@ legacy_id = 12345
 # will use "12345" as the thread ID if it exists, otherwise
 # uses "your-assistant-id:12345":
 result = assistant.run(thread_id_seed: legacy_id, messages: messages)
+result.thread_id # => "12345"
 
 # but for a new record, it will automatically be scoped to the assistant.
-# "your-assistant-id:67890" will be the thread ID used
 new_id = 67890
 result = assistant.run(thread_id_seed: new_id, messages: messages)
+result.thread_id # => "your-assistant-id:67890"
 
 # later, if you need to find your record based on the thread ID,
 # for example from a tool call:
