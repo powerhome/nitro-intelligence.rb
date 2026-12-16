@@ -22,7 +22,7 @@ module NitroIntelligence
     # decision is one the pause does not allow, or Assistants refuses the resume.
     class ThreadResumptionError < StandardError; end
     # Raised by {#thread_state}, {#thread_messages} and {#under_review} when the thread's state cannot
-    # be read. The message is the response body.
+    # be read, and by {#thread_exists?} when the lookup fails. The message is the response body.
     class ThreadStateError < StandardError; end
     # The review being answered is no longer the one the thread is paused on. A subclass, so that
     # callers rescuing ThreadResumptionError still catch it.
@@ -187,6 +187,15 @@ module NitroIntelligence
       superseded!(thread_id, pending_review&.interrupt_id)
     end
 
+    # Whether the thread exists for this client. Only reads: nothing is created. A thread owned
+    # by another assistant answers 404 and so counts as missing.
+    #
+    # Anything other than found or not found raises, so a failed lookup is never mistaken for a
+    # missing thread.
+    #
+    # @param thread_id [String]
+    # @return [Boolean] true on a 200, false on a 404
+    # @raise [ThreadStateError] on any other response. The message is the response body.
     def thread_exists?(thread_id:)
       response = get(path: "/threads/#{thread_id}")
       return false if response.code.to_i == 404
