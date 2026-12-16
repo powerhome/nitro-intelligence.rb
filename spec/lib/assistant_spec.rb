@@ -293,5 +293,18 @@ RSpec.describe NitroIntelligence::Assistant do
       expect { assistant.seed_from("t1") }
         .to raise_error(described_class::ThreadIdError, "t1 does not belong to id-cc")
     end
+
+    context "when legacy_thread_ids is enabled" do
+      let(:attributes) { super().merge(legacy_thread_ids: true) }
+
+      it "returns a bare thread id unchanged" do
+        expect(assistant.seed_from("t1")).to eq("t1")
+      end
+
+      it "still raises an error when the wrong assistant is the prefix" do
+        expect { assistant.seed_from("id-other:t1") }
+          .to raise_error(described_class::ThreadIdError, "id-other:t1 does not belong to id-cc")
+      end
+    end
   end
 end

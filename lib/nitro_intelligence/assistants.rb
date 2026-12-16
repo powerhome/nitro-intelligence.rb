@@ -178,7 +178,7 @@ module NitroIntelligence
       pending_review = pending_review!(thread_id:, kind:, interrupt_id:)
       stamp = reviewer_stamp(reviewer_id, reviewed_at)
 
-      RunResult.new(resume_review(thread_id:, assistant_id:, pending_review:, reviews:, stamp:, context:))
+      RunResult.new(resume_review(thread_id:, assistant_id:, pending_review:, reviews:, stamp:, context:), thread_id:)
     rescue ThreadResumptionError => e
       raise unless e.message.include?(NOT_INTERRUPTED_REFUSAL)
 
@@ -304,7 +304,7 @@ module NitroIntelligence
     def trigger_run(thread_id:, assistant_id:, last_message:, context: {})
       run, = wait_for_run(thread_id:, body: { assistant_id:, context:, input: { messages: [last_message] } },
                           error: RunError)
-      RunResult.new(run)
+      RunResult.new(run, thread_id:)
     end
 
     # Waits on a run of the thread, raising `error` when the request fails or the run reports an

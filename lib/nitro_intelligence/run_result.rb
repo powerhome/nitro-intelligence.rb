@@ -74,9 +74,15 @@ module NitroIntelligence
     # @return [Hash]
     attr_reader :raw
 
+    # The thread the run was on
+    #
+    # @return [String]
+    attr_reader :thread_id
+
     # @api private
-    def initialize(run)
+    def initialize(run, thread_id: nil)
       @raw = run.to_h
+      @thread_id = thread_id
     end
 
     # @return [Boolean] whether the run paused for review

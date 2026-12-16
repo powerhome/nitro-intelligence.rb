@@ -179,23 +179,27 @@ module NitroIntelligence
     # The seed a thread id from {#thread_id_for} was built from, so a tool handed a thread id can
     # recover the record it names without a lookup.
     #
-    # Only ids carrying this assistant's id are accepted. A bare id -- from a thread started
-    # before the switch, while {#legacy_thread_ids} is on -- is refused as well: a caller that
-    # can receive one tells it apart itself, since it has no `:`.
+    # Only ids carrying this assistant's id are accepted, except that while {#legacy_thread_ids}
+    # is on, a bare id -- from a thread started before the switch, and so with no `:` -- is
+    # returned unchanged. An id carrying another assistant's id is always refused.
     #
     # @example
     #   assistant.seed_from("shared-nitro-web-production-confirmation-concierge-05f57358ac34:4561857")
     #   # => "4561857"
     #
+    # @example A thread started before the switch, while legacy_thread_ids is on
+    #   assistant.seed_from("4561857") # => "4561857"
+    #
     # @param thread_id [String]
     # @return [String]
-    # @raise [ThreadIdError] when the id does not start with this assistant's id, rather than
-    #   hand back a seed from another assistant's records
+    # @raise [ThreadIdError] when the id carries another assistant's id, or is bare while
+    #   {#legacy_thread_ids} is off, rather than hand back a seed from another assistant's records
     def seed_from(thread_id)
       prefix = "#{assistant_id}:"
-      raise ThreadIdError, "#{thread_id} does not belong to #{assistant_id}" unless thread_id.start_with?(prefix)
+      return thread_id.delete_prefix(prefix) if thread_id.start_with?(prefix)
+      return thread_id if legacy_thread_ids && !thread_id.include?(":")
 
-      thread_id.delete_prefix(prefix)
+      raise ThreadIdError, "#{thread_id} does not belong to #{assistant_id}"
     end
 
     # {Assistants#thread_state} on this assistant's client.
