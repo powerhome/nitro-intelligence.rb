@@ -197,6 +197,21 @@ RSpec.describe NitroIntelligence::Assistant do
         expect(client).to receive(method).with(hash_including(thread_id: "t1", **args))
         assistant.public_send(method, thread_id: "t1", **args)
       end
+
+      context "when legacy_thread_ids is enabled and only the bare thread exists" do
+        let(:attributes) { super().merge(legacy_thread_ids: true) }
+
+        before do
+          allow(client).to receive(:thread_exists?).with(thread_id: "id-cc:t1").and_return(false)
+          allow(client).to receive(:thread_exists?).with(thread_id: "t1").and_return(true)
+        end
+
+        it "continues the legacy thread under its bare id" do
+          expect(client).to receive(method).with(hash_including(thread_id: "t1", **args))
+
+          assistant.public_send(method, thread_id_seed: "t1", **args)
+        end
+      end
     end
 
     let(:client) { instance_double(NitroIntelligence::Assistants) }
