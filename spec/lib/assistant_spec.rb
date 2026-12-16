@@ -98,62 +98,38 @@ RSpec.describe NitroIntelligence::Assistant do
   end
 
   describe "delegation" do
-    let(:client) { instance_double(NitroIntelligence::Assistants) }
+    shared_examples "an assistant-scoped call" do |method, args: {}|
+      it "supplies the assistant id to the method" do
+        expect(client).to receive(method)
+          .with(hash_including(assistant_id: "id-cc"))
 
-    before { allow(NitroIntelligence::Assistants).to receive(:new).and_return(client) }
-
-    it "forwards a hand-back to its client" do
-      expect(client).to receive(:hand_back_escalation)
-        .with(thread_id: "t1", escalation_id: "esc-1", reviewer_id: "jane", note: "Moved it.")
-
-      assistant.hand_back_escalation(thread_id: "t1", escalation_id: "esc-1", reviewer_id: "jane", note: "Moved it.")
-    end
-
-    it "forwards a close to its client" do
-      expect(client).to receive(:close_escalation)
-        .with(thread_id: "t1", escalation_id: "esc-1", reviewer_id: "jane")
-
-      assistant.close_escalation(thread_id: "t1", escalation_id: "esc-1", reviewer_id: "jane")
-    end
-
-    it "passes thread-scoped calls straight through" do
-      expect(client).to receive(:thread_state).with(thread_id: "t1")
-
-      assistant.thread_state(thread_id: "t1")
-    end
-
-    describe "#run" do
-      it "supplies the assistant id to a run" do
-        expect(client).to receive(:run)
-          .with(thread_id: "t1", assistant_id: "id-cc", messages: ["hi"], context: { a: 1 })
-
-        assistant.run(thread_id: "t1", messages: ["hi"], context: { a: 1 })
+        assistant.public_send(method, thread_id: "t1", **args)
       end
 
-      it "refuses an assistant id from the caller on a run" do
-        expect(client).not_to receive(:run)
+      it "refuses an assistant id from the caller on the method" do
+        expect(client).not_to receive(method)
 
         expect do
-          assistant.run(thread_id: "t1", messages: ["hi"], assistant_id: "somebody-else")
+          assistant.public_send(method, thread_id: "t1", assistant_id: "somebody-else", **args)
         end.to raise_error(ArgumentError, /"candidate-concierge" supplies its own assistant_id/)
       end
 
       it "supplies the full thread_id when thread_id_seed is used" do
-        expect(client).to receive(:run).with(hash_including(thread_id: "id-cc:t1"))
+        expect(client).to receive(method).with(hash_including(thread_id: "id-cc:t1"))
         expect(client).not_to receive(:thread_exists?)
 
-        assistant.run(thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+        assistant.public_send(method, thread_id_seed: "t1", **args)
       end
 
       it "raises an error if both thread_id and thread_id_seed are passed" do
         expect do
-          assistant.run(thread_id: "id-cc:t1", thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+          assistant.public_send(method, thread_id: "id-cc:t1", thread_id_seed: "t1", **args)
         end.to raise_error(ArgumentError, "pass thread_id: or thread_id_seed:, not both")
       end
 
       it "raises an error if neither thread_id nor thread_id_seed are passed" do
         expect do
-          assistant.run(messages: ["hi"], context: { a: 1 })
+          assistant.public_send(method, **args)
         end.to raise_error(ArgumentError, "thread_id: or thread_id_seed: is required")
       end
 
@@ -161,10 +137,10 @@ RSpec.describe NitroIntelligence::Assistant do
         let(:attributes) { super().merge(legacy_thread_ids: true) }
 
         it "still passes thread_id through unchanged" do
-          expect(client).to receive(:run).with(hash_including(thread_id: "my_id"))
+          expect(client).to receive(method).with(hash_including(thread_id: "my_id"))
           expect(client).not_to receive(:thread_exists?)
 
-          assistant.run(thread_id: "my_id", messages: ["hi"], context: { a: 1 })
+          assistant.public_send(method, thread_id: "my_id", **args)
         end
 
         context "when thread_id id-cc:t1 exists" do
@@ -173,9 +149,9 @@ RSpec.describe NitroIntelligence::Assistant do
           end
 
           it "passes id-cc:t1 as the thread_id" do
-            expect(client).to receive(:run).with(hash_including(thread_id: "id-cc:t1"))
+            expect(client).to receive(method).with(hash_including(thread_id: "id-cc:t1"))
 
-            assistant.run(thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+            assistant.public_send(method, thread_id_seed: "t1", **args)
           end
         end
 
@@ -190,9 +166,9 @@ RSpec.describe NitroIntelligence::Assistant do
             end
 
             it "uses t1 as the id" do
-              expect(client).to receive(:run).with(hash_including(thread_id: "t1"))
+              expect(client).to receive(method).with(hash_including(thread_id: "t1"))
 
-              assistant.run(thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+              assistant.public_send(method, thread_id_seed: "t1", **args)
             end
           end
 
@@ -202,37 +178,57 @@ RSpec.describe NitroIntelligence::Assistant do
             end
 
             it "uses id-cc:t1 as the id" do
-              expect(client).to receive(:run).with(hash_including(thread_id: "id-cc:t1"))
+              expect(client).to receive(method).with(hash_including(thread_id: "id-cc:t1"))
 
-              assistant.run(thread_id_seed: "t1", messages: ["hi"], context: { a: 1 })
+              assistant.public_send(method, thread_id_seed: "t1", **args)
             end
           end
         end
       end
     end
 
-    describe "#review" do
-      it "supplies the assistant id to a review" do
-        expect(client).to receive(:review)
-          .with(thread_id: "t1", assistant_id: "id-cc", reviewer_id: "jane", interrupt_id: "i1",
-                reply: { "action" => "approve" })
-
-        assistant.review(thread_id: "t1", reviewer_id: "jane", interrupt_id: "i1", reply: { "action" => "approve" })
+    shared_examples "a thread-scoped call" do |method, args: {}|
+      it "resolves thread_id_seed: to the prefixed thread id" do
+        expect(client).to receive(method).with(hash_including(thread_id: "id-cc:t1", **args))
+        assistant.public_send(method, thread_id_seed: "t1", **args)
       end
 
-      it "refuses an assistant id from the caller on a review" do
-        expect(client).not_to receive(:review)
-
-        expect do
-          assistant.review(thread_id: "t1", reviewer_id: "jane", reply: {}, assistant_id: "somebody-else")
-        end.to raise_error(ArgumentError, /"candidate-concierge" supplies its own assistant_id/)
+      it "passes thread_id: through unchanged" do
+        expect(client).to receive(method).with(hash_including(thread_id: "t1", **args))
+        assistant.public_send(method, thread_id: "t1", **args)
       end
     end
 
-    it "passes the pending review straight through" do
-      expect(client).to receive(:under_review).with(thread_id: "t1")
+    let(:client) { instance_double(NitroIntelligence::Assistants) }
 
-      assistant.under_review(thread_id: "t1")
+    before { allow(NitroIntelligence::Assistants).to receive(:new).and_return(client) }
+
+    describe "#hand_back_escalation" do
+      it_behaves_like "a thread-scoped call", :hand_back_escalation, args: { escalation_id: "esc-1", reviewer_id: "jane", note: "Moved it." }
+    end
+
+    describe "#close_escalation" do
+      it_behaves_like "a thread-scoped call", :close_escalation, args: { escalation_id: "esc-1", reviewer_id: "jane" }
+    end
+
+    describe "#thread_state" do
+      it_behaves_like "a thread-scoped call", :thread_state
+    end
+
+    describe "#thread_messages" do
+      it_behaves_like "a thread-scoped call", :thread_messages
+    end
+
+    describe "#under_review" do
+      it_behaves_like "a thread-scoped call", :under_review
+    end
+
+    describe "#run" do
+      it_behaves_like "an assistant-scoped call", :run, args: { messages: ["hi"], context: { a: 1 } }
+    end
+
+    describe "#review" do
+      it_behaves_like "an assistant-scoped call", :review, args: { reviewer_id: "jane", interrupt_id: "i1", reply: { "action" => "approve" } }
     end
   end
 

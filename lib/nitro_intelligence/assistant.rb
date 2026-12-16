@@ -82,8 +82,7 @@ module NitroIntelligence
     # @raise (see Assistants#run)
     def run(messages:, **kwargs)
       reject_assistant_id!(kwargs)
-      thread_id = resolve_thread_id!(kwargs)
-      client.run(thread_id:, assistant_id:, messages:, **kwargs)
+      client.run(assistant_id:, messages:, **with_thread_id!(kwargs))
     end
 
     # {Assistants#review} for this assistant.
@@ -95,8 +94,7 @@ module NitroIntelligence
     # @raise (see Assistants#review)
     def review(**kwargs)
       reject_assistant_id!(kwargs)
-      thread_id = resolve_thread_id!(kwargs)
-      client.review(thread_id:, assistant_id:, **kwargs)
+      client.review(assistant_id:, **with_thread_id!(kwargs))
     end
 
     # {Assistants#hand_back_escalation} on this assistant's client, with the same arguments.
@@ -104,8 +102,8 @@ module NitroIntelligence
     # @param thread_id [String]
     # @return [Escalation]
     # @raise (see Assistants#hand_back_escalation)
-    def hand_back_escalation(thread_id:, **)
-      client.hand_back_escalation(thread_id:, **)
+    def hand_back_escalation(**kwargs)
+      client.hand_back_escalation(**with_thread_id!(kwargs))
     end
 
     # {Assistants#close_escalation} on this assistant's client, with the same arguments.
@@ -113,8 +111,8 @@ module NitroIntelligence
     # @param thread_id [String]
     # @return [Escalation]
     # @raise (see Assistants#close_escalation)
-    def close_escalation(thread_id:, **)
-      client.close_escalation(thread_id:, **)
+    def close_escalation(**kwargs)
+      client.close_escalation(**with_thread_id!(kwargs))
     end
 
     def thread_id_for(seed)
@@ -148,7 +146,18 @@ module NitroIntelligence
     # @!method under_review(thread_id:)
     #   {Assistants#under_review}.
     #   @return (see Assistants#under_review)
-    delegate :thread_state, :thread_messages, :under_review, to: :client
+
+    def thread_state(**kwargs)
+      client.thread_state(**with_thread_id!(kwargs))
+    end
+
+    def thread_messages(**kwargs)
+      client.thread_messages(**with_thread_id!(kwargs))
+    end
+
+    def under_review(**kwargs)
+      client.under_review(**with_thread_id!(kwargs))
+    end
 
   private
 
@@ -176,6 +185,10 @@ module NitroIntelligence
 
       bare = seed.to_s
       client.thread_exists?(thread_id: bare) ? bare : prefixed
+    end
+
+    def with_thread_id!(kwargs)
+      kwargs.merge(thread_id: resolve_thread_id!(kwargs))
     end
 
     # Reported together and named, since a host resolving these from somewhere else needs to
