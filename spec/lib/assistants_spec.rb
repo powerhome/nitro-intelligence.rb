@@ -1196,6 +1196,44 @@ RSpec.describe NitroIntelligence::Assistants do
     end
   end
 
+  describe "#thread_exists?" do
+    include_context "with an Assistants thread"
+
+    let(:thread_id) { "id-cc:4561857" }
+
+    context "when Assistants finds the thread" do
+      before do
+        stub_json(:get, thread_url, { "thread_id" => thread_id, "status" => "idle" })
+      end
+
+      it "returns true" do
+        expect(assistants.thread_exists?(thread_id:)).to be(true)
+      end
+    end
+
+    context "when Assistants does not find the thread" do
+      before do
+        stub_json(:get, thread_url, { "detail" => "Thread not found" }, status: 404)
+      end
+
+      it "returns false" do
+        expect(assistants.thread_exists?(thread_id:)).to be(false)
+      end
+    end
+
+    context "when the lookup fails" do
+      before do
+        stub_request(:get, thread_url).to_return(status: 500, body: "boom", headers: { "Content-Type" => "text/plain" })
+      end
+
+      it "raises ThreadStateError carrying the response body" do
+        expect do
+          assistants.thread_exists?(thread_id:)
+        end.to raise_error(NitroIntelligence::Assistants::ThreadStateError, "boom")
+      end
+    end
+  end
+
   describe "runs that pause for review" do
     include_context "with an Assistants thread"
 
