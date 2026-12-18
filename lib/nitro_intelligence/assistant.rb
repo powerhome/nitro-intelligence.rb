@@ -196,6 +196,7 @@ module NitroIntelligence
     #   {#legacy_thread_ids} is off, rather than hand back a seed from another assistant's records
     def seed_from(thread_id)
       prefix = "#{assistant_id}:"
+      thread_id = thread_id.to_s
       return thread_id.delete_prefix(prefix) if thread_id.start_with?(prefix)
       return thread_id if legacy_thread_ids && !thread_id.include?(":")
 
