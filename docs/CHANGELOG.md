@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.0.1](https://github.com/powerhome/nitro-intelligence.rb/compare/v5.0.0...v5.0.1) (2026-12-14)
+
+
+### Fixed
+
+* **deps:** update dependency opentelemetry-sdk to "&gt;= 1.10", "&lt; 1.15" ([#319](https://github.com/powerhome/nitro-intelligence.rb/issues/319)) ([e1ac988](https://github.com/powerhome/nitro-intelligence.rb/commit/e1ac988654704f1cd352f2aded790cffb9172d7f))
+
 ## [5.0.0](https://github.com/powerhome/nitro-intelligence.rb/compare/v4.5.0...v5.0.0) (2026-12-08)
 
 
