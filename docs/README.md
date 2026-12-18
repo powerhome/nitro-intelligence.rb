@@ -952,7 +952,7 @@ assistant.seed_from("other-assistant-id:67890") # => raises ThreadIdError
 ```
 
 #### Rollout order
-In order to switch from using unscoped thread IDs to scoped ones, here are the steps you need to take:
+In order to switch from using unscoped thread IDs to scoped ones, here are the steps you need to take. The order here is important. Every caller has to be prepared for both formats before any of them switch to using `thread_id_seed`. This will ensure that a conversation won't accidentally land in two separate threads, and that a tool won't be given a thread ID it can't decode.
 1. Turn legacy_thread_ids on and update tools to decode with seed_from first.
 2. Once that's fully deployed, switch callers to thread_id_seed:.
 3. Turn the flag off when the old threads are done.
