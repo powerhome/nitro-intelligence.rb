@@ -885,7 +885,7 @@ If you're using a scoped thread ID, or are using [Legacy Thread IDs](#legacy-thr
 
 ```ruby
 def your_cool_tool(thread_id:)
-    print thread_id # => "your-assistant-id:12345"
+    # thread_id  => "your-assistant-id:12345"
     assistant = NitroIntelligence.assistants["candidate-concierge"]
     record_id = assistant.seed_from(thread_id) # => "12345"
     record = YourRecord.find(record_id)
