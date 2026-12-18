@@ -250,27 +250,18 @@ module NitroIntelligence
     # Takes `thread_id:` and `thread_id_seed:` out of `kwargs` and returns the thread id to use.
     # A seed is built with #thread_id_for; with legacy_thread_ids on, a thread that exists only
     # under the bare seed is used instead. The lookups only read, so a call that does not create
-    # threads still finds a new conversation missing.
-    def resolve_thread_id!(kwargs)
+    # threads still finds a new conversation missing. Returns kwargs with the thread_id recalculated
+    def with_thread_id!(kwargs)
       id = kwargs.delete(:thread_id).presence
       seed = kwargs.delete(:thread_id_seed).presence
       raise ArgumentError, "pass thread_id: or thread_id_seed:, not both" if id && seed
       raise ArgumentError, "thread_id: or thread_id_seed: is required" unless id || seed
 
-      return id if id.present?
+      thread_id = id || thread_id_for(seed)
 
-      prefixed = thread_id_for(seed)
-      return prefixed unless legacy_thread_ids
-      return prefixed if client.thread_exists?(thread_id: prefixed)
-
-      bare = seed.to_s
-      client.thread_exists?(thread_id: bare) ? bare : prefixed
-    end
-
-    # `kwargs` as the client takes them: the resolved `thread_id:` in place of whichever of
-    # `thread_id:` and `thread_id_seed:` the caller passed. Changes `kwargs`, hence the bang.
-    def with_thread_id!(kwargs)
-      kwargs.merge(thread_id: resolve_thread_id!(kwargs))
+      use_seed = seed && legacy_thread_ids && !client.thread_exists?(thread_id:) && client.thread_exists?(thread_id: seed.to_s)
+      thread_id = seed.to_s if use_seed
+      kwargs.merge(thread_id: thread_id)
     end
 
     # Reported together and named, since a host resolving these from somewhere else needs to
