@@ -74,7 +74,7 @@ module NitroIntelligence
     # @return [Hash]
     attr_reader :raw
 
-    # The thread the run was on
+    # The thread the run was on.
     #
     # @return [String]
     attr_reader :thread_id
