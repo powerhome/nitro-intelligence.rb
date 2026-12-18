@@ -259,7 +259,8 @@ module NitroIntelligence
 
       thread_id = id || thread_id_for(seed)
 
-      use_seed = seed && legacy_thread_ids && !client.thread_exists?(thread_id:) && client.thread_exists?(thread_id: seed.to_s)
+      use_seed = seed && legacy_thread_ids &&
+                 !client.thread_exists?(thread_id:) && client.thread_exists?(thread_id: seed.to_s)
       thread_id = seed.to_s if use_seed
       kwargs.merge(thread_id: thread_id)
     end
