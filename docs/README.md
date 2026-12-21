@@ -854,18 +854,43 @@ An assistant is addressed by the key it is configured under:
 ```ruby
 assistant = NitroIntelligence.assistants["candidate-concierge"]
 
-result = assistant.run(thread_id: thread.id, messages: messages)
+result = assistant.run(thread_id_seed: record.id, messages: messages)
 result.reply # => nil while the reply is held for review
-assistant.review(thread_id: thread.id, reviewer_id: user.email,
+assistant.review(thread_id_seed: record.id, reviewer_id: user.email,
                  interrupt_id: result.review.interrupt_id, reply: { "action" => "approve" })
-assistant.thread_state(thread_id: thread.id)
+assistant.thread_state(thread_id_seed: record.id)
 ```
 
-`run` and `review` supply the assistant's own id, so a
-caller never passes it -- passing `assistant_id:` to either raises `ArgumentError` rather
-than quietly sending the call to a different assistant, which is what a migrated caller
-carrying its old argument would otherwise do. Everything else is thread-scoped and delegates to the client untouched. Reach
-the client directly with `assistant.client` if you need it.
+`run` and `review` supply the assistant's own id, so a caller never passes it -- passing `assistant_id:` to either raises `ArgumentError` rather than quietly sending the call to a different assistant, which is what a migrated caller carrying its old argument would otherwise do. Every thread-scoped call takes exactly one of `thread_id:` or `thread_id_seed:` and resolves it before reaching the client; the rest of its arguments pass through untouched. See [Thread IDs](#thread-ids). Reach the client directly with `assistant.client` if you need it.
+
+### Thread IDs
+Thread IDs can be scoped to their assistant to prevent collisions across assistants that use the same record ID. For example, let's say that one assistant wants to use the `Conversation` model to link to a thread, but another wants to use `ProjectThread`. Both have a record with `id = 1000`, so if the thread ID isn't scoped to an assistant, whichever assistant creates `thread_id = 1000` first gets it, and the second one that tries would fail. To prevent this problem, implementers relying on this gem have two choices for how to scope a thread to an assistant:
+1. **Use thread_id_seed as the argument to the call you're making:** This option is the easiest to use. You can provide the record ID to the assistant, and nitro-intelligence.rb will automatically use the assistant scoped ID:
+```ruby
+assistant = NitroIntelligence.assistants["candidate-concierge"]
+result = assistant.run(thread_id_seed: record.id, messages: messages)
+```
+2. **Generate the scoped thread ID, and pass that in directly:** Involves an extra step. Here's how it works:
+```ruby
+assistant = NitroIntelligence.assistants["candidate-concierge"]
+record_id = 12345
+thread_id = assistant.thread_id_for(record_id) # => "your-assistant-id:12345"
+result = assistant.run(thread_id: thread_id, messages: messages)
+```
+
+If you've been using unscoped thread IDs and want to make the switch, see the section below on [Legacy Thread IDs](#legacy-thread-ids)
+
+#### Tool calls and thread IDs
+If you're using a scoped thread ID, or are using [Legacy Thread IDs](#legacy-thread-ids), you'll need to set up your tools to be able to handle the new format. There's a new helper for that. Use `seed_from` on a scoped thread ID to get the record ID:
+
+```ruby
+def your_cool_tool(thread_id:)
+    # thread_id  => "your-assistant-id:12345"
+    assistant = NitroIntelligence.assistants["candidate-concierge"]
+    record_id = assistant.seed_from(thread_id) # => "12345"
+    record = YourRecord.find(record_id)
+end
+```
 
 ### Configuration
 
@@ -887,6 +912,50 @@ config.assistants_config = {
 ```
 
 An entry may carry keys this gem has no use for — a graph id, or the Cerebro project an assistant reports to — and they are ignored, so one structure can serve both a deployment and the application reading it. That includes a `name` of its own: an entry's `name` is a human-readable label for the assistant's record, distinct from the key it is filed under. `Assistant#key` returns the latter.
+
+#### Legacy Thread IDs
+Useful for any assistant that has been passing in bare record IDs as thread IDs, but wants to make the switch to assistant-scoped thread IDs. This will tell the SDK to respect older thread IDs set up before assistant-scoped IDs were an option, while defaulting to using assistant-scoped IDs for any newly created thread.
+
+Turning this on can cost one or two extra GET requests - one to check if a thread with the scoped ID exists, and if that doesn't exist, another to see if a thread with the unscoped ID exists. Turn this on to aid during the transition to scoped thread IDs, and then turn it off again once you're satisfied that all old threads have been processed.
+
+To set it up, add it to the definition of your assistant:
+```ruby
+"definitions" => {
+  "candidate-concierge" => {
+    "legacy_thread_ids" => true
+  }
+}
+```
+
+And then you can safely do the following:
+```ruby
+assistant = NitroIntelligence.assistants["candidate-concierge"]
+legacy_id = 12345
+
+# will use "12345" as the thread ID if it exists, otherwise
+# uses "your-assistant-id:12345":
+result = assistant.run(thread_id_seed: legacy_id, messages: messages)
+result.thread_id # => "12345"
+
+# but for a new record, it will automatically be scoped to the assistant.
+new_id = 67890
+result = assistant.run(thread_id_seed: new_id, messages: messages)
+result.thread_id # => "your-assistant-id:67890"
+
+# later, if you need to find your record based on the thread ID,
+# for example from a tool call:
+record_id = assistant.seed_from("12345") # => "12345"
+other_record_id = assistant.seed_from("your-assistant-id:67890") # => "67890"
+
+# but trying to get the seed from another assistant's thread is not allowed:
+assistant.seed_from("other-assistant-id:67890") # => raises ThreadIdError
+```
+
+#### Rollout order
+In order to switch from using unscoped thread IDs to scoped ones, here are the steps you need to take. The order here is important. Every caller has to be prepared for both formats before any of them switch to using `thread_id_seed`. This will ensure that a conversation won't accidentally land in two separate threads, and that a tool won't be given a thread ID it can't decode.
+1. Turn legacy_thread_ids on and update tools to decode with seed_from first.
+2. Once that's fully deployed, switch callers to thread_id_seed:.
+3. Turn the flag off when the old threads are done.
 
 ### Credentials
 
