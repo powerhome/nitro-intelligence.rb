@@ -308,6 +308,14 @@ RSpec.describe NitroIntelligence::Assistants do
         .with(body: run_request_body.to_json)
     end
 
+    # The run response does not name its thread, so the result carries the one the run was sent
+    # to: the only record of which thread a seeded run resolved to.
+    it "returns a result carrying the thread id" do
+      result = assistants.run(thread_id:, assistant_id:, messages:, context:)
+
+      expect(result.thread_id).to eq(thread_id)
+    end
+
     context "when the thread already exists" do
       before do
         stub_json(:post, thread_init_url, { error: "Thread #{thread_id} already exists" }, status: 409)
@@ -1196,6 +1204,44 @@ RSpec.describe NitroIntelligence::Assistants do
     end
   end
 
+  describe "#thread_exists?" do
+    include_context "with an Assistants thread"
+
+    let(:thread_id) { "id-cc:4561857" }
+
+    context "when Assistants finds the thread" do
+      before do
+        stub_json(:get, thread_url, { "thread_id" => thread_id, "status" => "idle" })
+      end
+
+      it "returns true" do
+        expect(assistants.thread_exists?(thread_id:)).to be(true)
+      end
+    end
+
+    context "when Assistants does not find the thread" do
+      before do
+        stub_json(:get, thread_url, { "detail" => "Thread not found" }, status: 404)
+      end
+
+      it "returns false" do
+        expect(assistants.thread_exists?(thread_id:)).to be(false)
+      end
+    end
+
+    context "when the lookup fails" do
+      before do
+        stub_request(:get, thread_url).to_return(status: 500, body: "boom", headers: { "Content-Type" => "text/plain" })
+      end
+
+      it "raises ThreadStateError carrying the response body" do
+        expect do
+          assistants.thread_exists?(thread_id:)
+        end.to raise_error(NitroIntelligence::Assistants::ThreadStateError, "boom")
+      end
+    end
+  end
+
   describe "runs that pause for review" do
     include_context "with an Assistants thread"
 
@@ -1352,6 +1398,12 @@ RSpec.describe NitroIntelligence::Assistants do
         expect(WebMock).to have_requested(:post, run_url).with(body: resume_body([{ "type" => "approve" }]).to_json)
         expect(result).to be_a(NitroIntelligence::RunResult)
         expect(result.reply).to eq(draft)
+      end
+
+      it "returns a result carrying the thread id" do
+        result = review(reply: { "action" => "approve" })
+
+        expect(result.thread_id).to eq(thread_id)
       end
 
       it "edits the reply" do

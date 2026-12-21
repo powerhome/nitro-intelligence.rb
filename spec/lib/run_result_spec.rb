@@ -209,7 +209,16 @@ RSpec.describe NitroIntelligence::RunResult do
   end
 
   it "keeps the raw response" do
-    expect(described_class.new("messages" => []).raw).to eq("messages" => [])
+    expect(described_class.new({ "messages" => [] }).raw).to eq("messages" => [])
+  end
+
+  describe "#thread_id" do
+    subject(:result) { described_class.new({ "messages" => [] }, thread_id:) }
+    let(:thread_id) { "abc123" }
+
+    it "assigns the thread_id based on what's passed in" do
+      expect(result.thread_id).to eq thread_id
+    end
   end
 end
 
