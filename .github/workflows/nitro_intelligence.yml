@@ -9,7 +9,7 @@ jobs:
     with:
       package: ${{ github.workflow }}
       workdir: .
-      ruby: '["3.3", "3.4", "4.0"]'
+      ruby: '["3.3", "3.4", "4.0", "4.1"]'
       gemfiles: >-
         ["Gemfile",
          "gemfiles/activesupport_7_1.gemfile",
